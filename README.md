@@ -105,6 +105,44 @@ node ika9nt-unlock.mjs verify --dir <输出目录>
 
 ---
 
+## `labels`：先看清单，再决定要不要解
+
+```bash
+node ika9nt-unlock.mjs labels --game ./GameDir
+```
+
+```
+LABEL                                  HASH  FILE  ASSET PATH
+common                          -1441731759  ✓    Assets/AidealRaysCustom/Common
+commonr18                       -1651898362  ✓    Assets/AidealRaysCustom/CommonR18
+sceneresourcestop                1712697374  ✓    Assets/SceneResourcesTop
+sceneresourcestitle                66086011  ✓    Assets/SceneResourcesTitle
+sceneresourcesbattle             -330351619  ✓    Assets/SceneResourcesBattle
+sceneresourcesevent             -1190579293  ✗    Assets/SceneResourcesEvent
+sceneresourcesextra              1208925433  ✓    Assets/SceneResourcesExtra
+sceneresourcesextradefeat        -167652920  ✓    Assets/SceneResourcesExtraDefeat
+
+声明 8 个，StreamingAssets 里找到 7 个。
+缺失 1 个（KeyData 里有声明，但没有对应密文文件）。
+```
+
+**一个 ✗ 就能看出「表里 8 个、目录里 7 个」**，不用解完才发现少一个。
+
+`unlock` 结尾也会提这句。
+
+### 两种 KeyData 布局
+
+工具同时处理两个版本，判据是 `EncrypterKeyData` 之后能不能找到 32 位十六进制的 GUID：
+
+| Unity | 布局 | GUID |
+|---|---|---|
+| 2022.3 | 类名 → GUID(32) → 4字节填充 → `[int32 N]` → label×N | 有 |
+| 2019.4 | 类名 → `[int32 N]` → label×N | **无** |
+
+不能拿「接下来的 int32 像不像数组长度」当判据——本体那里正好是 `32`，既是合法长度又是 GUID 的字符串长度，会误判。
+
+同理 UnityFS 的 `dataStart` 也分版本：**v8 要把 `(q + csize)` 抬到 16 字节边界，v7 直接用**。之前在 v7 上发现「多对齐了一次」就一律去掉，结果 v8 反而解不开。
+
 ## 配对：不靠试错
 
 早期版本对每个密文**逐个试**每个密码，用「解出来的头必须是 `UnityFS`」当判据。这能用，但不符合这个工具的初衷——它应该像游戏自己那样，**知道哪个密码配哪个包**。

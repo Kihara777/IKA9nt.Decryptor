@@ -64,11 +64,20 @@ const MESSAGES = {
     usage: '用法：',
     usageScan: '  node ika9nt-unlock.mjs scan   --game <游戏目录>',
     usageUnlock: '  node ika9nt-unlock.mjs unlock --game <游戏目录> [--out <输出>] [--sa <StreamingAssets>] [--arek-in <路径>] [--arek-out <路径>]',
+    usageLabels: '  node ika9nt-unlock.mjs labels --game <游戏目录>   # 列出 KeyData 声明的包与实有文件',
     scanHead: (g) => `游戏目录: ${g}`,
     scanFound: (md, ga, as) => `  metadata: ${md ? '✓' : '✗'}  GameAssembly: ${ga ? '✓' : '✗'}  resources.assets: ${as ? '✓' : '✗（需先 unpack）'}`,
     scanPool: (c, n) => `  passCharacter: 候选 ${c}，选中 len=${n}`,
     scanGuid: (g) => `  GUID: ${g}`,
     apiHint: '见 README「原理」一节',
+    labelsHead: (g) => `游戏: ${g}`,
+    labelsHdr: 'LABEL'.padEnd(30) + 'HASH'.padStart(13) + '  FILE  ASSET PATH',
+    labelsRow: (label, hash, has, asset) => label.padEnd(30) + String(hash).padStart(13) + `  ${has ? '✓' : '✗'}    ${asset}`,
+    labelsSum: (declared, found) => `\n声明 ${declared} 个，StreamingAssets 里找到 ${found} 个。`,
+    labelsMiss: (n) => `缺失 ${n} 个（KeyData 里有声明，但没有对应密文文件）。`,
+    labelsMissWhy: '按 Encrypter 手册的 DLC 章节，这类包是构建时就有意排除的，不是打包漏了。',
+    labelsNone: '\n全部对上了。',
+    unlockMismatch: (d, f) => `  KeyData 声明了 ${d} 个包，实际只有 ${f} 个密文文件。用 \`labels\` 看差在哪。`,
   },
   en: {
     game: 'game',
@@ -94,11 +103,20 @@ const MESSAGES = {
     usage: 'Usage:',
     usageScan: '  node ika9nt-unlock.mjs scan   --game <game dir>',
     usageUnlock: '  node ika9nt-unlock.mjs unlock --game <game dir> [--out <dir>] [--sa <StreamingAssets>] [--arek-in <path>] [--arek-out <path>]',
+    usageLabels: '  node ika9nt-unlock.mjs labels --game <game dir>   # declared packages vs files present',
     scanHead: (g) => `game dir: ${g}`,
     scanFound: (md, ga, as) => `  metadata: ${md ? '✓' : '✗'}  GameAssembly: ${ga ? '✓' : '✗'}  resources.assets: ${as ? '✓' : '✗ (unpack first)'}`,
     scanPool: (c, n) => `  passCharacter: ${c} candidate(s), chosen len=${n}`,
     scanGuid: (g) => `  GUID: ${g}`,
     apiHint: 'see the "How it works" section in the README',
+    labelsHead: (g) => `game: ${g}`,
+    labelsHdr: 'LABEL'.padEnd(30) + 'HASH'.padStart(13) + '  FILE  ASSET PATH',
+    labelsRow: (label, hash, has, asset) => label.padEnd(30) + String(hash).padStart(13) + `  ${has ? '✓' : '✗'}    ${asset}`,
+    labelsSum: (declared, found) => `\n${declared} declared, ${found} present in StreamingAssets.`,
+    labelsMiss: (n) => `missing ${n} (declared in KeyData, no ciphertext file).`,
+    labelsMissWhy: 'Per the Encrypter manual DLC section these are excluded at build time on purpose, not forgotten by the packer.',
+    labelsNone: '\nAll accounted for.',
+    unlockMismatch: (d, f) => `  KeyData declares ${d} packages, only ${f} ciphertext files present. Run \`labels\` to see the difference.`,
   },
   ja: {
     game: 'ゲーム',
@@ -124,11 +142,20 @@ const MESSAGES = {
     usage: '使い方：',
     usageScan: '  node ika9nt-unlock.mjs scan   --game <ゲームディレクトリ>',
     usageUnlock: '  node ika9nt-unlock.mjs unlock --game <ゲームディレクトリ> [--out <出力先>] [--sa <StreamingAssets>] [--arek-in <パス>] [--arek-out <パス>]',
+    usageLabels: '  node ika9nt-unlock.mjs labels --game <ゲームディレクトリ>   # 宣言されたパッケージと実ファイル',
     scanHead: (g) => `ゲームディレクトリ: ${g}`,
     scanFound: (md, ga, as) => `  metadata: ${md ? '✓' : '✗'}  GameAssembly: ${ga ? '✓' : '✗'}  resources.assets: ${as ? '✓' : '✗（先に unpack）'}`,
     scanPool: (c, n) => `  passCharacter: 候補 ${c} 件、選択 len=${n}`,
     scanGuid: (g) => `  GUID: ${g}`,
     apiHint: 'README の「仕組み」を参照',
+    labelsHead: (g) => `ゲーム: ${g}`,
+    labelsHdr: 'LABEL'.padEnd(30) + 'HASH'.padStart(13) + '  FILE  ASSET PATH',
+    labelsRow: (label, hash, has, asset) => label.padEnd(30) + String(hash).padStart(13) + `  ${has ? '✓' : '✗'}    ${asset}`,
+    labelsSum: (declared, found) => `\n宣言 ${declared} 件、StreamingAssets に ${found} 件。`,
+    labelsMiss: (n) => `欠落 ${n} 件（KeyData に宣言はあるが暗号文ファイルが無い）。`,
+    labelsMissWhy: 'Encrypter のマニュアル DLC の節によれば、これらはビルド時に意図的に除外されたもので、梱包漏れではない。',
+    labelsNone: '\nすべて揃っている。',
+    unlockMismatch: (d, f) => `  KeyData は ${d} 件を宣言、暗号文ファイルは ${f} 件のみ。\`labels\` で差分を確認。`,
   },
 }
 
@@ -241,25 +268,29 @@ export function findLabels(assetsPath) {
     return { text: raw.toString('latin1'), next: (off + 4 + len + 3) & ~3 }
   }
 
-  // 布局实测：
-  //   "EncrypterKeyData" ... GUID(32) [4字节填充] [int32 数组长度] label×N
-  //   ... [4字节填充] [int32 数组长度] (assetPath, int64 hash)×N
-  // GUID 文本本身定位最稳——类名和它之间可能有对齐填充。
-  let guid = null
   let cur = guidAt
+  // KeyData 的序列化布局有两个版本，连对齐规则都不一样：
+  //   2022.3:  "EncrypterKeyData" GUID(32) [4字节填充] [int32 N] label×N
+  //   2019.4:  "EncrypterKeyData" [int32 N] label×N          （无 GUID，紧跟，不对齐）
+  // 判据不能只看「接下来的 int32 像不像数组长度」——本体那里正好是 32，
+  // 既是合法长度又是 GUID 的字符串长度，会误判。先按 GUID 找，找不到才当旧布局。
+  let count
+  let guid = null
   for (let i = 0; i < 8 && !guid; i++) {
     const r = readString((cur + 3) & ~3)
     if (r && /^[0-9a-f]{32}$/i.test(r.text)) { guid = r.text; cur = r.next; break }
     cur += 4
   }
-  if (!guid) throw new Error('EncrypterKeyData 之后没找到 GUID 字符串')
-
-  // GUID 之后固定 4 字节填充，再是数组长度
-  cur = (cur + 3) & ~3
-  cur += 4
-  const count = b.readInt32LE(cur)
-  cur += 4
-  if (!(count > 0 && count <= 512)) throw new Error(`label 数组长度不合理：${count}`)
+  if (guid) {
+    cur = (cur + 3) & ~3
+    cur += 4                     // 4 字节填充
+    count = b.readInt32LE(cur)
+    cur += 4
+  } else {
+    count = b.readInt32LE(guidAt + 'EncrypterKeyData'.length)
+    cur = guidAt + 'EncrypterKeyData'.length + 4
+    if (!(count > 0 && count <= 512)) throw new Error('EncrypterKeyData 之后既不是 GUID 也不是数组长度')
+  }
 
   const labels = []
   for (let i = 0; i < count; i++) {
@@ -434,6 +465,7 @@ export function unpackFile(archivePath, wantName, outPath) {
     const head = Buffer.alloc(64)
     fs.readSync(fd, head, 0, 64, 0)
     if (head.toString('latin1', 0, 7) !== 'UnityFS') throw new Error('不是 UnityFS')
+    const version = head.readUInt32BE(8)
     let q = 12
     q = head.indexOf(0, q) + 1
     q = head.indexOf(0, q) + 1
@@ -463,7 +495,10 @@ export function unpackFile(archivePath, wantName, outPath) {
     }
     const target = files.find(f => f.name === wantName) || files.find(f => f.name.includes(wantName))
     if (!target) throw new Error(`目录里没有 ${wantName}`)
-    const dataStart = q + csize   // blocksInfo 后直接是 block 数据，不再额外对齐
+    // blocksInfo 之后到 block 数据的偏移和对齐，UnityFS v8 与 v7 不一样：
+    // v8 要把 (q + csize) 抬到 16 字节边界，v7 直接用 q + csize。
+    // 之前在 v7 的包上发现「多对齐了一次」，就一律去掉了对齐——结果 v8 的包反而解不开。
+    const dataStart = version >= 8 ? ((q + csize) + 15) & ~15 : q + csize
     const tStart = target.off, tEnd = target.off + target.sz
     const out = fs.openSync(outPath, 'w')
     let pos = 0, done = 0, readPos = dataStart
@@ -625,6 +660,9 @@ function cmdUnlock(args) {
     ok++
   }
   console.log(t('done', ok, skipped))
+  if (keyTable && keyTable.labels.length !== ok) {
+    console.log(t('unlockMismatch', keyTable.labels.length, ok))
+  }
   if (args['arek-out'] && matched.length) {
     const n = writeArek(args['arek-out'], matched)
     console.log(t('arekOut', args['arek-out'], n))
@@ -636,6 +674,69 @@ function cmdUnlock(args) {
       console.log(t('noneOk2'))
     }
     process.exitCode = 1
+  }
+}
+
+/**
+ * 取 KeyData 所在的 assets 文件。
+ *
+ * 位置不固定：2022.3 的包放在 `resources.assets`，2019.4 的放在
+ * `sharedassets0.assets`。所以按候选顺序找，哪个里面有 EncrypterKeyData 就用哪个，
+ * 找不到再报错——不要假定只有一个位置。
+ */
+function openAssets(game) {
+  const onDisk = walk(game).find(f => /resources\.assets$/.test(f))
+  if (onDisk && fs.readFileSync(onDisk).indexOf(Buffer.from('EncrypterKeyData', 'utf8')) >= 0) {
+    return onDisk
+  }
+  const du = walk(game).find(f => f.endsWith('data.unity3d'))
+  if (!du) {
+    if (onDisk) return onDisk
+    throw new Error(t('noAssets'))
+  }
+  const candidates = ['resources.assets', 'sharedassets0.assets', 'globalgamemanagers.assets']
+  for (const name of candidates) {
+    const tmp = path.join('/tmp', `ika9nt-assets-${process.pid}-${name}`)
+    try {
+      unpackFile(du, name, tmp)
+    } catch {
+      continue
+    }
+    if (fs.readFileSync(tmp).indexOf(Buffer.from('EncrypterKeyData', 'utf8')) >= 0) return tmp
+  }
+  throw new Error('resources.assets / sharedassets0.assets / globalgamemanagers.assets 里都没有 EncrypterKeyData')
+}
+
+function cmdLabels(args) {
+  const game = args.game || '.'
+  const saDir = args.sa || findStreamingAssets(game)
+  if (!saDir) { console.error(t('noSA')); process.exit(2) }
+  console.log(t('labelsHead', game))
+
+  const assets = openAssets(game)
+  const table = findLabels(assets)
+  // StreamingAssets 里的密文文件名就是 hash
+  const present = new Set(fs.existsSync(saDir) ? fs.readdirSync(saDir).filter(f => /^-?\d+$/.test(f)) : [])
+
+  console.log(t('labelsHdr'))
+  let found = 0
+  const missing = []
+  for (let i = 0; i < table.labels.length; i++) {
+    const label = table.labels[i]
+    const { hash, assetPath } = table.pairs[i]
+    const has = present.has(hash)
+    if (has) found++
+    else missing.push({ label, hash, assetPath })
+    console.log(t('labelsRow', label, hash, has, assetPath))
+  }
+
+  console.log(t('labelsSum', table.labels.length, found))
+  if (missing.length) {
+    console.log(t('labelsMiss', missing.length))
+    console.log(t('labelsMissWhy'))
+    process.exitCode = 1
+  } else {
+    console.log(t('labelsNone'))
   }
 }
 
@@ -652,10 +753,12 @@ LANG = detectLang(process.argv.slice(2))
 const cmd = args._[0]
 if (cmd === 'scan') cmdScan(args)
 else if (cmd === 'unlock') cmdUnlock(args)
+else if (cmd === 'labels') cmdLabels(args)
 else {
   console.log(t('usage'))
   console.log(t('usageScan'))
   console.log(t('usageUnlock'))
+  console.log(t('usageLabels'))
   process.exit(2)
 }
 }
