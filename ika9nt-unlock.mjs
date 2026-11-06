@@ -51,7 +51,8 @@ const MESSAGES = {
     step3arek: (f, n) => `  [3/4] 从 ${f} 读到 ${n} 个密码（跳过反汇编）`,
     ok: (h, label, n, how) => `  ✓ ${h}${label ? ` [${label}]` : ''} → ${n} 字节${how === 'trial' ? '（试错匹配）' : ''}`,
     skip: (h) => `  ✗ ${h} 没有密码能解出 UnityFS 头`,
-    done: (ok, skip) => `\n[4/4] 解出 ${ok}，跳过 ${skip}。`,
+    done: (ok, skip, plain) => `\n[4/4] 解出 ${ok}，跳过 ${skip}${plain ? `，明文 ${plain}` : ''}。`,
+    skipPlain: (f) => `  · ${f} 本来就是明文，跳过`,
     arekOut: (f, n) => `  AREK.txt 已写到 ${f}（${n} 条，含明文密码）`,
     skipNote: '\n跳过说明：判据是解出来的头必须是 `UnityFS`，解错会跳过而不是产出垃圾。',
     noneOk: '一个都没解出来，可能是加密器版本变了（例如 salt 不再等于文件名）。',
@@ -77,7 +78,7 @@ const MESSAGES = {
     labelsMiss: (n) => `缺失 ${n} 个（KeyData 里有声明，但没有对应密文文件）。`,
     labelsMissWhy: '按 Encrypter 手册的 DLC 章节，这类包是构建时就有意排除的，不是打包漏了。',
     labelsNone: '\n全部对上了。',
-    unlockMismatch: (d, f) => `  KeyData 声明了 ${d} 个包，实际只有 ${f} 个密文文件。用 \`labels\` 看差在哪。`,
+    unlockMismatch: (d, ok, skip, plain) => `  KeyData 声明 ${d} 个：解出 ${ok}，解不开 ${skip}${plain ? `，明文 ${plain}` : ''}。用 \`labels\` 看清单。`,
   },
   en: {
     game: 'game',
@@ -90,7 +91,8 @@ const MESSAGES = {
     step3arek: (f, n) => `  [3/4] read ${n} passwords from ${f} (disassembly skipped)`,
     ok: (h, label, n, how) => `  ✓ ${h}${label ? ` [${label}]` : ''} → ${n} bytes${how === 'trial' ? ' (trial match)' : ''}`,
     skip: (h) => `  ✗ ${h}: no password yields a UnityFS header`,
-    done: (ok, skip) => `\n[4/4] decrypted ${ok}, skipped ${skip}.`,
+    done: (ok, skip, plain) => `\n[4/4] decrypted ${ok}, skipped ${skip}${plain ? `, ${plain} already plaintext` : ''}.`,
+    skipPlain: (f) => `  · ${f} is already plaintext, skipping`,
     arekOut: (f, n) => `  AREK.txt written to ${f} (${n} entries, plaintext passwords)`,
     skipNote: '\nNote: the criterion is that the decrypted header must be `UnityFS`; a wrong password is skipped rather than written out as garbage.',
     noneOk: 'Nothing decrypted — the encryptor version may have changed (e.g. salt is no longer the filename).',
@@ -116,7 +118,7 @@ const MESSAGES = {
     labelsMiss: (n) => `missing ${n} (declared in KeyData, no ciphertext file).`,
     labelsMissWhy: 'Per the Encrypter manual DLC section these are excluded at build time on purpose, not forgotten by the packer.',
     labelsNone: '\nAll accounted for.',
-    unlockMismatch: (d, f) => `  KeyData declares ${d} packages, only ${f} ciphertext files present. Run \`labels\` to see the difference.`,
+    unlockMismatch: (d, ok, skip, plain) => `  ${d} declared: ${ok} decrypted, ${skip} failed${plain ? `, ${plain} plaintext` : ''}. Run \`labels\` for the list.`,
   },
   ja: {
     game: 'ゲーム',
@@ -129,7 +131,8 @@ const MESSAGES = {
     step3arek: (f, n) => `  [3/4] ${f} から ${n} 個のパスワードを読み込み（逆アセンブルを省略）`,
     ok: (h, label, n, how) => `  ✓ ${h}${label ? ` [${label}]` : ''} → ${n} バイト${how === 'trial' ? '（試行錯誤による一致）' : ''}`,
     skip: (h) => `  ✗ ${h}：UnityFS ヘッダになるパスワードが無い`,
-    done: (ok, skip) => `\n[4/4] 復号 ${ok} 件、スキップ ${skip} 件。`,
+    done: (ok, skip, plain) => `\n[4/4] 復号 ${ok} 件、スキップ ${skip} 件${plain ? `、平文 ${plain} 件` : ''}。`,
+    skipPlain: (f) => `  · ${f} は元から平文、スキップ`,
     arekOut: (f, n) => `  AREK.txt を ${f} に書き出しました（${n} 件、平文パスワード）`,
     skipNote: '\n注：判定は復号後の先頭が `UnityFS` であること。誤ったパスワードは捨てるだけで、壊れたデータは書き出さない。',
     noneOk: '一つも復号できませんでした。暗号化ツールのバージョンが変わった可能性があります（例：salt がファイル名でなくなった）。',
@@ -155,7 +158,7 @@ const MESSAGES = {
     labelsMiss: (n) => `欠落 ${n} 件（KeyData に宣言はあるが暗号文ファイルが無い）。`,
     labelsMissWhy: 'Encrypter のマニュアル DLC の節によれば、これらはビルド時に意図的に除外されたもので、梱包漏れではない。',
     labelsNone: '\nすべて揃っている。',
-    unlockMismatch: (d, f) => `  KeyData は ${d} 件を宣言、暗号文ファイルは ${f} 件のみ。\`labels\` で差分を確認。`,
+    unlockMismatch: (d, ok, skip, plain) => `  ${d} 件を宣言：復号 ${ok}、失敗 ${skip}${plain ? `、平文 ${plain}` : ''}。\`labels\` で一覧を確認。`,
   },
 }
 
@@ -585,24 +588,25 @@ function cmdUnlock(args) {
   console.log(`${t('game')}: ${game}\n${t('sa')}: ${saDir}\n${t('out')}: ${out}`)
 
   // 1. metadata → passCharacter
-  const md = walk(game).find(f => f.endsWith('global-metadata.dat'))
-  if (!md) { console.error(t('noMD')); process.exit(2) }
-  const pc = findPassCharacter(md)
-  console.log(t('step1', pc.chosen.value.length))
-
-  // 2. data.unity3d → resources.assets → GUID
-  let assets = walk(game).find(f => /resources\.assets$/.test(f))
-  if (!assets) {
-    const du = walk(game).find(f => f.endsWith('data.unity3d'))
-    if (!du) { console.error(t('noAssets')); process.exit(2) }
-    const tmpAssets = path.join('/tmp', `ika9nt-assets-${process.pid}.bin`)
-    const r = unpackFile(du, 'resources.assets', tmpAssets)
-    console.log(t('step2', r.written.toLocaleString()))
-    assets = tmpAssets
+  // 例外：给了 --arek-in 就完全不碰 metadata 和 GameAssembly——那两个步骤的意义
+  // 就是从二进制里推密码，密码已经有时再做一遍纯属浪费（而且旧版本的包里根本没有池，
+  // 找池会直接失败，让 --arek-in 变成永远走不通的死路）。
+  const fromArek = !!args['arek-in']
+  let pc = null
+  if (!fromArek) {
+    const md = walk(game).find(f => f.endsWith('global-metadata.dat'))
+    if (!md) { console.error(t('noMD')); process.exit(2) }
+    pc = findPassCharacter(md)
+    console.log(t('step1', pc.chosen.value.length))
   }
-  const g = findGuid(assets)
+
+  // 2. 找 KeyData 所在的 assets —— 位置随版本变（2022.3 在 resources.assets，
+  // 2019.4 在 sharedassets0.assets），交给 openAssets 按候选顺序找。
+  const assets = openAssets(game)
+  console.log(t('step2', fs.statSync(assets).size.toLocaleString()))
+  const g = fromArek ? null : findGuid(assets)
   const keyTable = findLabels(assets)
-  console.log(t('step3', g.guid, keyTable.labels.length))
+  console.log(t('step3', g ? g.guid : '(跳过，用 AREK 里的密码)', keyTable.labels.length))
 
   // 3. 密码：优先读 AREK.txt（省掉 41 MB 反汇编），否则从 GameAssembly 推导
   let passwords
@@ -624,7 +628,10 @@ function cmdUnlock(args) {
   // label 与密码的对应：KeyData 里 label 和 hash 同序，密码块按 map 写入序排列。
   // 两段都按「第 i 个配第 i 个」对齐——这是这次不再需要穷举的关键。
   const hashToPassword = new Map()
-  if (passwords.length === keyTable.labels.length) {
+  if (fromArek) {
+    // AREK 里就是「label password hash」，直接按 hash 建表，不需要和 KeyData 对齐
+    for (const r of readArek(args['arek-in'])) hashToPassword.set(r.hash, { label: r.label, password: r.password })
+  } else if (passwords.length === keyTable.labels.length) {
     keyTable.labels.forEach((label, i) => {
       hashToPassword.set(keyTable.table[label], { label, password: passwords[i] })
     })
@@ -632,12 +639,20 @@ function cmdUnlock(args) {
 
   // 4. 解密并配对
   fs.mkdirSync(out, { recursive: true })
-  let ok = 0, skipped = 0
+  let ok = 0, skipped = 0, plain = 0
   const matched = []   // { password, hash } —— 给 --arek-out 用
   for (const f of fs.readdirSync(saDir).filter(f => /^-?\d+$/.test(f))) {
     const src = path.join(saDir, f)
     const head = Buffer.alloc(16)
     const fd = fs.openSync(src, 'r'); fs.readSync(fd, head, 0, 16, 0); fs.closeSync(fd)
+    // 明文包（未加密的 asset bundle）直接跳过——它们本来就有 UnityFS 头，
+    // 报「没有密码能解出 UnityFS 头」会让人以为解失败。
+    if (head.toString('latin1', 0, 7) === 'UnityFS') {
+      console.log(t('skipPlain', f))
+      plain++
+      continue
+    }
+
     const known = hashToPassword.get(f)
     let pw = null, label = null, how = ''
 
@@ -659,9 +674,9 @@ function cmdUnlock(args) {
     matched.push({ label: label ?? f, password: pw, hash: f })
     ok++
   }
-  console.log(t('done', ok, skipped))
-  if (keyTable && keyTable.labels.length !== ok) {
-    console.log(t('unlockMismatch', keyTable.labels.length, ok))
+  console.log(t('done', ok, skipped, plain))
+  if (keyTable && ok < keyTable.labels.length) {
+    console.log(t('unlockMismatch', keyTable.labels.length, ok, skipped, plain))
   }
   if (args['arek-out'] && matched.length) {
     const n = writeArek(args['arek-out'], matched)
