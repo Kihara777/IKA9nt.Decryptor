@@ -45,8 +45,10 @@ const MESSAGES = {
     sa: 'StreamingAssets',
     out: '输出',
     step1: (n) => `  [1/4] passCharacter len=${n}`,
+    step1map: (n) => `  [1/4] 密码表 ${n} 条（v2.1 之前：map 的值直接就是密码）`,
     step2: (n) => `  [2/4] 从 data.unity3d 提出 resources.assets (${n})`,
     step3: (g, n) => `  [3/4] GUID ${g}，${n} 个 label`,
+    noGuidPre: '（无 GUID：v2.1 之前的布局）',
     step3b: (t, c, sp, n) => `  [3/4] Substring=${t}（${c} 次，跨度 0x${sp}），切成 ${n} 组`,
     step3arek: (f, n) => `  [3/4] 从 ${f} 读到 ${n} 个密码（跳过反汇编）`,
     ok: (h, label, n, how) => `  ✓ ${h}${label ? ` [${label}]` : ''} → ${n} 字节${how === 'trial' ? '（试错匹配）' : ''}`,
@@ -69,7 +71,9 @@ const MESSAGES = {
     scanHead: (g) => `游戏目录: ${g}`,
     scanFound: (md, ga, as) => `  metadata: ${md ? '✓' : '✗'}  GameAssembly: ${ga ? '✓' : '✗'}  resources.assets: ${as ? '✓' : '✗（需先 unpack）'}`,
     scanPool: (c, n) => `  passCharacter: 候选 ${c}，选中 len=${n}`,
+    scanMap: (n) => `  passwordMap: ${n} 条明文密码候选（v2.1 之前的实现）`,
     scanGuid: (g) => `  GUID: ${g}`,
+    scanNoGuid: '  GUID: 无（v2.1 之前没有 GUID，salt 仍是文件名）',
     apiHint: '见 README「原理」一节',
     labelsHead: (g) => `游戏: ${g}`,
     labelsHdr: 'LABEL'.padEnd(30) + 'HASH'.padStart(13) + '  FILE  ASSET PATH',
@@ -85,8 +89,10 @@ const MESSAGES = {
     sa: 'StreamingAssets',
     out: 'output',
     step1: (n) => `  [1/4] passCharacter len=${n}`,
+    step1map: (n) => `  [1/4] password map: ${n} entries (pre-v2.1: map values are the passwords)`,
     step2: (n) => `  [2/4] extracted resources.assets from data.unity3d (${n})`,
     step3: (g, n) => `  [3/4] GUID ${g}, ${n} labels`,
+    noGuidPre: '(no GUID: pre-v2.1 layout)',
     step3b: (t, c, sp, n) => `  [3/4] Substring=${t} (${c} calls, span 0x${sp}), split into ${n} groups`,
     step3arek: (f, n) => `  [3/4] read ${n} passwords from ${f} (disassembly skipped)`,
     ok: (h, label, n, how) => `  ✓ ${h}${label ? ` [${label}]` : ''} → ${n} bytes${how === 'trial' ? ' (trial match)' : ''}`,
@@ -109,7 +115,9 @@ const MESSAGES = {
     scanHead: (g) => `game dir: ${g}`,
     scanFound: (md, ga, as) => `  metadata: ${md ? '✓' : '✗'}  GameAssembly: ${ga ? '✓' : '✗'}  resources.assets: ${as ? '✓' : '✗ (unpack first)'}`,
     scanPool: (c, n) => `  passCharacter: ${c} candidate(s), chosen len=${n}`,
+    scanMap: (n) => `  passwordMap: ${n} plaintext password candidate(s) (pre-v2.1 implementation)`,
     scanGuid: (g) => `  GUID: ${g}`,
+    scanNoGuid: '  GUID: none (pre-v2.1 has no GUID; salt is still the filename)',
     apiHint: 'see the "How it works" section in the README',
     labelsHead: (g) => `game: ${g}`,
     labelsHdr: 'LABEL'.padEnd(30) + 'HASH'.padStart(13) + '  FILE  ASSET PATH',
@@ -125,8 +133,10 @@ const MESSAGES = {
     sa: 'StreamingAssets',
     out: '出力',
     step1: (n) => `  [1/4] passCharacter len=${n}`,
+    step1map: (n) => `  [1/4] パスワード表 ${n} 件（v2.1 以前：map の値がそのままパスワード）`,
     step2: (n) => `  [2/4] data.unity3d から resources.assets を抽出 (${n})`,
     step3: (g, n) => `  [3/4] GUID ${g}、${n} 個の label`,
+    noGuidPre: '（GUID なし：v2.1 以前のレイアウト）',
     step3b: (t, c, sp, n) => `  [3/4] Substring=${t}（${c} 回、跨度 0x${sp}）、${n} グループに分割`,
     step3arek: (f, n) => `  [3/4] ${f} から ${n} 個のパスワードを読み込み（逆アセンブルを省略）`,
     ok: (h, label, n, how) => `  ✓ ${h}${label ? ` [${label}]` : ''} → ${n} バイト${how === 'trial' ? '（試行錯誤による一致）' : ''}`,
@@ -149,7 +159,9 @@ const MESSAGES = {
     scanHead: (g) => `ゲームディレクトリ: ${g}`,
     scanFound: (md, ga, as) => `  metadata: ${md ? '✓' : '✗'}  GameAssembly: ${ga ? '✓' : '✗'}  resources.assets: ${as ? '✓' : '✗（先に unpack）'}`,
     scanPool: (c, n) => `  passCharacter: 候補 ${c} 件、選択 len=${n}`,
+    scanMap: (n) => `  passwordMap: 平文パスワード候補 ${n} 件（v2.1 以前の実装）`,
     scanGuid: (g) => `  GUID: ${g}`,
+    scanNoGuid: '  GUID: なし（v2.1 以前は GUID を持たず、salt はファイル名のまま）',
     apiHint: 'README の「仕組み」を参照',
     labelsHead: (g) => `ゲーム: ${g}`,
     labelsHdr: 'LABEL'.padEnd(30) + 'HASH'.padStart(13) + '  FILE  ASSET PATH',
@@ -232,6 +244,59 @@ export function findPassCharacter(metadataPath) {
   if (cands.length === 0) throw new Error('没找到字符池：判据一条都不中')
   cands.sort((a, b) => b.value.length - a.value.length)
   return { version, candidates: cands, chosen: cands[0] }
+}
+
+// ── 一·五、v2.1 之前的密码表 ─────────────────────────────────────────────────
+
+/**
+ * 读 v2.1 之前的密码表：**密码就是 metadata 里的普通字符串字面量**。
+ *
+ * 机制（见 `legacy/MelonMod/Decrypt.cs` 的文档注释）：
+ *   v1.9:  Dictionary<string,string> PasswordMap.map 是 static 字段，值就是密码
+ *   v2.1+: map 变成 EncrypterCore.passwordMap 的实例属性，值是原料，
+ *          真密码要经 GetPasswordFromMap 走一遍 195 字符 alphabet 才得到
+ *
+ * 所以这条路径**只在 v2.1 之前成立**。它和 `findPassCharacter` 是互斥的两种形状：
+ * 前者找「字符互不重复的长池」，后者找「字符会重复的短密码」——同一条判据不可能同时中。
+ *
+ * ## 判据为什么是这几条
+ *
+ * 实测（本仓库唯一验证过的样本）：
+ *   - 长度 18–31 字符，远短于池（150–3000）
+ *   - 字符集与池相同：0-9 a-zA-Z + 平假名 + 片假名 + 半角片假名
+ *   - **没有空格、标点、括号**——这一条把 `[Encrypter] キーデータがNullです`
+ *     那类日志/错误文案挡在外面，它是靠这条被排除的，不是靠长度
+ *   - 必须同时含假名与拉丁/数字：纯英文标识符、纯假名 UI 文案都会被筛掉
+ *
+ * 剩下的**数量**才是最终判据：命中数必须等于 KeyData 声明的 label 数。
+ * 调用方负责比对；这里只负责给出候选和它的顺序（顺序 = 元数据里的出现顺序，
+ * 实测与 KeyData 的 label 顺序一致，但调用方仍应逐条试解验证）。
+ */
+export function findPasswordMap(metadataPath, { minChars = 15, maxChars = 60 } = {}) {
+  const b = fs.readFileSync(metadataPath)
+  const magic = b.readUInt32LE(0)
+  if (magic !== 0xfab11baf) throw new Error(`不是 IL2CPP metadata（magic=0x${magic.toString(16)}）`)
+  const version = b.readInt32LE(4)
+  const litOff = b.readUInt32LE(8)
+  const litSize = b.readUInt32LE(12)
+  const dataOff = b.readUInt32LE(16)
+  const count = Math.floor(litSize / 8)
+  const hits = []
+  for (let i = 0; i < count; i++) {
+    const len = b.readUInt32LE(litOff + i * 8)
+    const di = b.readInt32LE(litOff + i * 8 + 4)
+    if (len < minChars || len > 4 * maxChars || di < 0) continue
+    const raw = b.subarray(dataOff + di, dataOff + di + len)
+    if (raw.length !== len) continue
+    const s = raw.toString('utf8')
+    const chars = [...s]
+    if (chars.length < minChars || chars.length > maxChars) continue
+    if (!/^[0-9a-zA-Z\u3040-\u30ff\uff66-\uff9f]+$/.test(s)) continue
+    if (!/[\u3040-\u30ff\uff66-\uff9f]/.test(s)) continue
+    if (!/[0-9a-zA-Z]/.test(s)) continue
+    hits.push({ index: i, value: s })
+  }
+  return { version, candidates: hits }
 }
 
 // ── 二、GUID ────────────────────────────────────────────────────────────────
@@ -539,7 +604,18 @@ export function readArek(file) {
     if (!t || t.startsWith('#')) continue
     const parts = t.split(/\s+/)
     if (parts.length < 3) continue
-    rows.push({ label: parts[0], password: parts[1], hash: parts.slice(2).join(' ') })
+    // 第 3 列是 hash，只取一个 token；第 4 列起是「这条密码属于哪个游戏版本」，
+    // 逗号分隔、可写多个（同一条密码在相邻版本间没变时很有用）。
+    //
+    // ⚠️ 这里原来是 `parts.slice(2).join(' ')`——第 3 列之后的内容会被拼进 hash。
+    // 于是加第四列**不会报错**，只是从此每个 hash 都变成 "hash 2.2.2"，
+    // 与文件名永不对上，整张表静默失效。加列就必须同时收窄这一行。
+    rows.push({
+      label: parts[0],
+      password: parts[1],
+      hash: parts[2],
+      versions: (parts[3] ?? '').split(',').map((s) => s.trim()).filter(Boolean),
+    })
   }
   if (rows.length === 0) throw new Error(`${file} 里没读到任何 label/password/hash 行`)
   return rows
@@ -554,11 +630,16 @@ export function readArek(file) {
 export function writeArek(file, rows) {
   const head = [
     '# ika9nt-unlock 生成',
-    '# 格式：label password hash（与旧 IKA9nt.Decryptor 的 AREK.txt 相同）',
+    '# 格式：label password hash [versions]（前 3 列与旧 IKA9nt.Decryptor 的 AREK.txt 相同）',
+    '# 第 4 列可选：这条密码属于哪个游戏版本，逗号分隔可写多个（如 2.2.2,2.1.5）。',
+    '#   旧工具只读前 3 列，多出来的一列会被忽略，不破坏兼容。',
     '# 注意：label 位置填的是 hash —— label 表在本工具未解析的 SerializedFile 里。',
     '# 本文件含明文密码。',
   ].join('\n')
-  const body = rows.map(r => `${r.label ?? r.hash} ${r.password} ${r.hash}`).join('\n')
+  const body = rows.map((r) => {
+    const versions = Array.isArray(r.versions) && r.versions.length ? ` ${r.versions.join(',')}` : ''
+    return `${r.label ?? r.hash} ${r.password} ${r.hash}${versions}`
+  }).join('\n')
   fs.writeFileSync(file, head + '\n' + body + '\n', { mode: 0o600 })
   return rows.length
 }
@@ -574,10 +655,22 @@ function cmdScan(args) {
   console.log(t('scanHead', game))
   console.log(t('scanFound', md, ga, assets))
   if (md) {
-    const r = findPassCharacter(md)
-    console.log(t('scanPool', r.candidates.length, r.chosen.value.length))
+    try {
+      const r = findPassCharacter(md)
+      console.log(t('scanPool', r.candidates.length, r.chosen.value.length))
+    } catch {
+      // v2.1 之前没有池——这不是「没量到」，是那一代的形状不同（见 findPasswordMap）。
+      const map = findPasswordMap(md)
+      console.log(t('scanMap', map.candidates.length))
+    }
   }
-  if (assets) console.log(t('scanGuid', findGuid(assets).guid))
+  if (assets) {
+    try {
+      console.log(t('scanGuid', findGuid(assets).guid))
+    } catch {
+      console.log(t('scanNoGuid'))
+    }
+  }
 }
 
 function cmdUnlock(args) {
@@ -593,20 +686,32 @@ function cmdUnlock(args) {
   // 找池会直接失败，让 --arek-in 变成永远走不通的死路）。
   const fromArek = !!args['arek-in']
   let pc = null
+  let mapPasswords = null
   if (!fromArek) {
     const md = walk(game).find(f => f.endsWith('global-metadata.dat'))
     if (!md) { console.error(t('noMD')); process.exit(2) }
-    pc = findPassCharacter(md)
-    console.log(t('step1', pc.chosen.value.length))
+    try {
+      pc = findPassCharacter(md)
+      console.log(t('step1', pc.chosen.value.length))
+    } catch (error) {
+      // v2.1 之前没有字符池：密码是 metadata 字面量里的明文，走 map 路径。
+      // 两种形状互斥（池要求字符互不重复，密码恰恰会重复），所以「池找不到」
+      // 在这一版不是错误，而是「它不是那种实现」。两条都不中才把原始错误抛回去。
+      const map = findPasswordMap(md)
+      if (map.candidates.length === 0) throw error
+      mapPasswords = map.candidates.map(c => c.value)
+      console.log(t('step1map', mapPasswords.length))
+    }
   }
 
   // 2. 找 KeyData 所在的 assets —— 位置随版本变（2022.3 在 resources.assets，
   // 2019.4 在 sharedassets0.assets），交给 openAssets 按候选顺序找。
   const assets = openAssets(game)
   console.log(t('step2', fs.statSync(assets).size.toLocaleString()))
-  const g = fromArek ? null : findGuid(assets)
+  // v2.1 之前没 GUID：KeyData 里紧跟的是 label 数组长度，不是 32 位十六进制。
+  const g = (fromArek || mapPasswords) ? null : findGuid(assets)
   const keyTable = findLabels(assets)
-  console.log(t('step3', g ? g.guid : '(跳过，用 AREK 里的密码)', keyTable.labels.length))
+  console.log(t('step3', g ? g.guid : (mapPasswords ? t('noGuidPre') : '(跳过，用 AREK 里的密码)'), keyTable.labels.length))
 
   // 3. 密码：优先读 AREK.txt（省掉 41 MB 反汇编），否则从 GameAssembly 推导
   let passwords
@@ -615,6 +720,11 @@ function cmdUnlock(args) {
     passwords = rows.map(r => r.password)
     console.log(t('step3arek', args['arek-in'], passwords.length))
     console.log(t('arekStale'))
+  } else if (mapPasswords) {
+    // v2.1 之前：KeyData 声明几条，metadata 里就该有几条明文密码。
+    // 数量对不上时下面那一步会拒绝按序配对（`passwords.length === labels.length`），
+    // 于是退回逐条试解，而不是硬套一个可能错位的顺序。
+    passwords = mapPasswords
   } else {
     const ga = walk(game).find(f => /GameAssembly\.dll$/i.test(f))
     if (!ga) { console.error(t('noGA')); process.exit(2) }
