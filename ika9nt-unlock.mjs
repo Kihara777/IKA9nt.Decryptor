@@ -53,7 +53,8 @@ const MESSAGES = {
     labelsRowPlain: (h) => `  ${String(h).padStart(12)}`,
     labelsSumPlain: (n) => `${n} 个密文文件（文件名即盐）`,
     step3: (g, n) => `  [3/4] GUID ${g}，${n} 个 label`,
-    noGuidPre: '（无 GUID：v2.1 之前的布局）',
+    noGuidPre: '无 GUID：v2.1 之前的布局',
+    step3noguid: (g, n) => `  [3/4] ${g}，${n} 个 label`,
     saltVerified: (n) => `  [2.5] 盐模型：label.GetHashCode() 与 ${n} 条记录全部吻合`,
     saltMismatch: (d) => `  [2.5] 盐模型不成立——算出来的 hash 与 KeyData 对不上，停手：${d}`,
     saltDerived: (n) => `  [2.5] 没有 KeyData，用 label.GetHashCode() 反查出 ${n} 个 label（靠命中实有文件自验证）`,
@@ -105,7 +106,8 @@ const MESSAGES = {
     labelsRowPlain: (h) => `  ${String(h).padStart(12)}`,
     labelsSumPlain: (n) => `${n} ciphertext file(s) (filename is the salt)`,
     step3: (g, n) => `  [3/4] GUID ${g}, ${n} labels`,
-    noGuidPre: '(no GUID: pre-v2.1 layout)',
+    noGuidPre: 'no GUID: pre-v2.1 layout',
+    step3noguid: (g, n) => `  [3/4] ${g}, ${n} labels`,
     saltVerified: (n) => `  [2.5] salt model: label.GetHashCode() matches all ${n} records`,
     saltMismatch: (d) => `  [2.5] salt model does NOT hold — computed hash disagrees with KeyData, stopping: ${d}`,
     saltDerived: (n) => `  [2.5] no KeyData; recovered ${n} label(s) from label.GetHashCode() by matching real filenames`,
@@ -157,7 +159,8 @@ const MESSAGES = {
     labelsRowPlain: (h) => `  ${String(h).padStart(12)}`,
     labelsSumPlain: (n) => `暗号文 ${n} 件（ファイル名が salt）`,
     step3: (g, n) => `  [3/4] GUID ${g}、${n} 個の label`,
-    noGuidPre: '（GUID なし：v2.1 以前のレイアウト）',
+    noGuidPre: 'GUID なし：v2.1 以前のレイアウト',
+    step3noguid: (g, n) => `  [3/4] ${g}、${n} 個の label`,
     saltVerified: (n) => `  [2.5] salt モデル：label.GetHashCode() が ${n} 件すべてと一致`,
     saltMismatch: (d) => `  [2.5] salt モデル不成立 — 計算値が KeyData と一致しません。停止します：${d}`,
     saltDerived: (n) => `  [2.5] KeyData 無し。label.GetHashCode() で ${n} 件の label を実ファイル名との一致から逆引き`,
@@ -861,7 +864,8 @@ function cmdUnlock(args) {
     try { keyTable = findLabels(assets) } catch { keyTable = null }
   }
   const guidNote = g ? g.guid : (mapPasswords ? t('noGuidPre') : t('noGuidNoData'))
-  console.log(t('step3', guidNote, keyTable ? keyTable.labels.length : 0))
+  const labelCount = keyTable ? keyTable.labels.length : 0
+  console.log(g ? t('step3', g.guid, labelCount) : t('step3noguid', guidNote, labelCount))
 
   // 2.5 盐模型：盐 = label.GetHashCode()，所以文件名是 label 的函数。
   //   · 有 KeyData → 用它的 label→hash 对校验这个模型，对不上就停手（世界变了）

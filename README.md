@@ -272,7 +272,44 @@ build"），这类包是**构建时就有意排除**的，不是漏打。
 | いちゃらぶ Extra v1.1.3（2025-01-10） | v24 | `Encrypter.Demo` | 6 | 声明 6 个，只随包发布 1 个（其余是 DLC 构建期排除） |
 | 本编 2.2.2（2026-07-01） | v31 | 完整版 | 8 | 走 `passCharacter` + `Substring` 推导，不是明文 |
 
-### 盐（hash）跨版本稳定，密码不跨版本
+### 盐不是随机数，是 `label.GetHashCode()`
+
+插件源码里的生成逻辑只有一行：
+
+```csharp
+// Editor/Main/EncrypterEditor.cs
+int hash = packages[p].packageList[i].label.GetHashCode();
+reference.hash = hash;
+```
+
+`GetSalt(label)` 运行时做的事，就是把这个 hash 转成字符串、不足 8 位补 `'0'`：
+
+```csharp
+salt = KeyData.reference[labelName].hash.ToString();
+while (salt.Length < 8) salt += "0";
+```
+
+所以**盐是 label 的函数，与密码无关**。复现的是 .NET Framework / Mono 的 `String.GetHashCode()`
+——`h1 = h2 = 5381`，奇数位 `h1 = h1*33 ^ c`、偶数位同理，最后 `h1 + h2*1566083941`。
+Unity 走 Mono，所以它是**确定性**的（进程级随机种子是 .NET Core 之后才有的）。
+
+六个已知对全部吻合：
+
+```
+sceneresourcesevent    -1190579293      sceneresourcestop       1712697374
+sceneresourcesbattle    -330351619      sceneresourcesevent2    1999908157
+sceneresourcestitle       66086011      sceneresourcesextra     1208925433
+```
+
+**这条的意义：KeyData 不再是必需品。** 文件名既然由 label 算出，那么给定 label 就知道该配哪个文件；
+反过来，拿算出来的 hash 去命中实有文件名，命中的字符串就是 label——判据是**自验证**的
+（随机字符串撞上某个具体文件名是 2⁻³² 量级）。特典 2301 没有 KeyData，就是靠这条路从「试解」变成「算出来」的。
+
+**它的边界必须记住**：这个算法绑死在 Mono 的实现上。哪天运行时换掉，结果会**整体偏移且不报错**。
+所以工具用之前先拿已知的 label→hash 对校验一遍（`[2.5] salt model: ... matches all N records`），
+对不上就停手退出——继续用算出来的盐，只会把「解不开」变成「解错了」。
+
+### 盐跨版本稳定，密码不跨版本
 
 同一个 label 在不同版本里 hash 完全相同：
 
