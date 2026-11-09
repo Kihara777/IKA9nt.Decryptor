@@ -123,6 +123,26 @@ The two arrays are in the **same order**, so label *i* pairs with hash *i*. `fin
 
 Only when the table does not line up (label count ≠ password count, or the table-derived password fails the `UnityFS` check) does it fall back to trying each password — and that line is marked `试错匹配` (trial match). **The fallback exists, but it is never silent.**
 
+### 2026-11-09: the fallback is gone
+
+Trying passwords is no longer allowed. The order is exact, not statistical: label and password come from the
+same `packages[i]` object and are written in a single `writer.Write`, so after compilation they are two
+**adjacent `Add` calls** in `PasswordMap`'s static constructor. A trial match could only disguise
+"the order was wrong" as "it worked", which is exactly what should surface.
+
+So pairing is one table lookup, and the three failures each get a name, each count as a failure, and
+**none of them stops the remaining bundles**:
+
+| Case | Output | Meaning |
+|---|---|---|
+| in the table, opens | `✓ <hash> [label] → n bytes` | normal |
+| not in the table | `✗ <hash>: not in the table` | no label hashes to this filename |
+| in the table, does not open | `✗ <hash>: password does not open it (paired with label \`x\`…)` | the order or the password is wrong |
+| password count ≠ label count | `[3/5] N password(s) ≠ M label(s) — refusing to guess the order` | the table itself is broken |
+
+Any failure sets the exit code to 1, and every failing name is printed — nothing is silent, nothing
+garbage is written.
+
 ## AREK.txt interop
 
 ```
