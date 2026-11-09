@@ -65,6 +65,9 @@ const MESSAGES = {
     noEntry: (h) => `  ✗ ${h}：这张表里没有它（没有任何 label 能算出这个文件名）`,
     badMatch: (h, l) => `  ✗ ${h}：密码解不开（按 label \`${l}\` 配的，解出来不是 UnityFS）`,
     countMismatch: (p, n) => `  [3/5] 密码 ${p} 条 ≠ label ${n} 个 —— 表不完整，不再猜顺序`,
+    bruteOn: '  为了排查顺序：对所有解不开的文件逐条试密码（--allow-brute）。命中的会标注，这不是证据，只是线索。',
+    bruteHit: (h, l) => `  ⚠ ${h}：按表配的 label \`${l}\` 解不开，但另一条密码解得开——顺序可疑`,
+    bruteFound: (h) => `  ? ${h}：表里没有它，但穷举解开了——表不完整`,
     countMismatchStop: '  没有一个包会被解：配不上的表不是「这个文件没有密码」，而是「整张表坏了」。先修表，再解。',
     done: (ok, fail, plain) => `\n[4/4] 解出 ${ok}，失败 ${fail}${plain ? `，明文 ${plain}` : ''}。`,
     skipPlain: (f) => `  · ${f} 本来就是明文，跳过`,
@@ -79,7 +82,7 @@ const MESSAGES = {
     noGA: '找不到 GameAssembly.dll',
     usage: '用法：',
     usageScan: '  node ika9nt-unlock.mjs scan   --game <游戏目录>',
-    usageUnlock: '  node ika9nt-unlock.mjs unlock --game <游戏目录> [--out <输出>] [--sa <StreamingAssets>] [--arek-in <路径>] [--arek-out <路径>]',
+    usageUnlock: '  node ika9nt-unlock.mjs unlock --game <游戏目录> [--out <输出>] [--sa <StreamingAssets>] [--arek-in <路径>] [--arek-out <路径>] [--allow-brute]',
     usageLabels: '  node ika9nt-unlock.mjs labels --game <游戏目录>   # 列出 KeyData 声明的包与实有文件',
     scanHead: (g) => `游戏目录: ${g}`,
     scanFound: (md, ga, as) => `  metadata: ${md ? '✓' : '✗'}  GameAssembly: ${ga ? '✓' : '✗'}  resources.assets: ${as ? '✓' : '✗（需先 unpack）'}`,
@@ -122,6 +125,9 @@ const MESSAGES = {
     noEntry: (h) => `  ✗ ${h}: not in the table (no label hashes to this filename)`,
     badMatch: (h, l) => `  ✗ ${h}: password does not open it (paired with label \`${l}\`, header is not UnityFS)`,
     countMismatch: (p, n) => `  [3/5] ${p} password(s) ≠ ${n} label(s) — table is incomplete, refusing to guess the order`,
+    bruteOn: '  Investigating the order: trying every password on every unopened file (--allow-brute). A hit is annotated; it is a clue, not proof.',
+    bruteHit: (h, l) => `  ⚠ ${h}: paired label \`${l}\` does not open it, but another password does — the order is suspect`,
+    bruteFound: (h) => `  ? ${h}: not in the table, but a brute-force attempt opened it — the table is incomplete`,
     countMismatchStop: '  Nothing will be decrypted: an unpaired table does not mean "this file has no password", it means the whole table is broken. Fix the table first.',
     done: (ok, fail, plain) => `\n[4/4] decrypted ${ok}, failed ${fail}${plain ? `, ${plain} already plaintext` : ''}.`,
     skipPlain: (f) => `  · ${f} is already plaintext, skipping`,
@@ -136,7 +142,7 @@ const MESSAGES = {
     noGA: 'GameAssembly.dll not found',
     usage: 'Usage:',
     usageScan: '  node ika9nt-unlock.mjs scan   --game <game dir>',
-    usageUnlock: '  node ika9nt-unlock.mjs unlock --game <game dir> [--out <dir>] [--sa <StreamingAssets>] [--arek-in <path>] [--arek-out <path>]',
+    usageUnlock: '  node ika9nt-unlock.mjs unlock --game <game dir> [--out <dir>] [--sa <StreamingAssets>] [--arek-in <path>] [--arek-out <path>] [--allow-brute]',
     usageLabels: '  node ika9nt-unlock.mjs labels --game <game dir>   # declared packages vs files present',
     scanHead: (g) => `game dir: ${g}`,
     scanFound: (md, ga, as) => `  metadata: ${md ? '✓' : '✗'}  GameAssembly: ${ga ? '✓' : '✗'}  resources.assets: ${as ? '✓' : '✗ (unpack first)'}`,
@@ -179,6 +185,9 @@ const MESSAGES = {
     noEntry: (h) => `  ✗ ${h}：この表に無い（このファイル名になる label が存在しない）`,
     badMatch: (h, l) => `  ✗ ${h}：パスワードで開けない（label \`${l}\` と組んだが、ヘッダが UnityFS でない）`,
     countMismatch: (p, n) => `  [3/5] パスワード ${p} 件 ≠ label ${n} 件 — 表が不完全。順序を推測しない`,
+    bruteOn: '  順序の調査：開けないファイルすべてに全パスワードを試します（--allow-brute）。当たった行には注記します。証拠ではなく手がかりです。',
+    bruteHit: (h, l) => `  ⚠ ${h}：label \`${l}\` では開かないが、別のパスワードでは開ける — 順序が疑わしい`,
+    bruteFound: (h) => `  ? ${h}：表に無いが、総当たりで開けた — 表が不完全`,
     countMismatchStop: '  どのバンドルも復号しません。対応の取れない表は「このファイルにパスワードが無い」ではなく「表そのものが壊れている」ということです。まず表を直してください。',
     done: (ok, skip, plain) => `\n[4/4] 復号 ${ok} 件、スキップ ${skip} 件${plain ? `、平文 ${plain} 件` : ''}。`,
     skipPlain: (f) => `  · ${f} は元から平文、スキップ`,
@@ -844,10 +853,12 @@ function cmdUnlock(args) {
   let pc = null
   let mapPasswords = null
   let mdPath = null
+  // metadata 路径总是找出来：--allow-brute 在表缺项时要回到它那里找未被认领的密码。
+  // 不解析、不反汇编，只是定位文件。
+  mdPath = walk(game).find((f) => f.endsWith('global-metadata.dat')) ?? null
   if (!fromArek) {
-    const md = walk(game).find(f => f.endsWith('global-metadata.dat'))
+    const md = mdPath
     if (!md) { console.error(t('noMD')); process.exit(2) }
-    mdPath = md
     try {
       pc = findPassCharacter(md)
       console.log(t('step1', pc.chosen.value.length))
@@ -948,6 +959,12 @@ function cmdUnlock(args) {
 
   // label 与密码的对应：KeyData 里 label 和 hash 同序，密码块按 map 写入序排列。
   // 两段都按「第 i 个配第 i 个」对齐——这是这次不再需要穷举的关键。
+  // 穷举是个**显式开关**，不是默认行为。理由见下方「配对只查表」：试解会把
+  // 「顺序错了」伪装成「解开了」。所以它只在 --allow-brute 下启用，且命中一律标注、
+  // 标记为线索而不是证据，退出码仍然是 1。
+  const allowBrute = !!args['allow-brute']
+  if (allowBrute) console.error(t('bruteOn'))
+
   const hashToPassword = new Map()
   if (fromArek) {
     // AREK 里就是「label password hash」，直接按 hash 建表，不需要和 KeyData 对齐
@@ -958,8 +975,11 @@ function cmdUnlock(args) {
     // 所以数量对不上时**不猜**——那是表本身坏了，明说，并且不继续往下降级。
     if (passwords.length !== keyTable.labels.length) {
       console.error(t('countMismatch', passwords.length, keyTable.labels.length))
-      console.error(t('countMismatchStop'))
-      process.exit(1)
+      if (!allowBrute) {
+        console.error(t('countMismatchStop'))
+        process.exit(1)
+      }
+      // --allow-brute：表配不上时仍继续，靠逐条试解给出线索。此时标签不可信。
     } else {
       keyTable.labels.forEach((label, i) => {
         hashToPassword.set(keyTable.table[label], { label, password: passwords[i] })
@@ -988,6 +1008,34 @@ function cmdUnlock(args) {
     const known = hashToPassword.get(f)
     if (!known) {
       // 这个文件在表里没有归属：要么 label 算不出它，要么表不完整。
+      if (allowBrute) {
+        // 一个文件在表里没有归属，可能是「KeyData 少了这个 label」——但密码还在
+        // metadata 里躺着。所以两个方向都试：
+        //   (a) 拿每条密码、按 f 当盐解一次（盐就是文件名，不需要 label）
+        //   (b) 若有 label→密码的旁证，用 label 反算 hash 对上 f
+        // (a) 是真正的穷举；命中就是线索，不是证据。
+        let hit = null
+        for (const p of passwords) {
+          if (makeCipher(p, f)(head, 0).toString('latin1', 0, 5) === 'Unity') { hit = p; break }
+        }
+        if (!hit && mdPath) {
+          // KeyData 缺项时，metadata 里仍可能有这条密码的明文。
+          const all = findPasswordMap(mdPath).candidates.map((c) => c.value)
+          for (const p of all) {
+            if (makeCipher(p, f)(head, 0).toString('latin1', 0, 5) === 'Unity') { hit = p; break }
+          }
+        }
+        if (hit) {
+          console.error(t('bruteFound', f))
+          const n = decryptFile(src, path.join(out, f), hit, f)
+          console.log(t('ok', f, null, n.toLocaleString()))
+          matched.push({ label: f, password: hit, hash: f })
+          ok++
+          failed++
+          process.exitCode = 1
+          continue
+        }
+      }
       console.error(t('noEntry', f))
       failed++
       process.exitCode = 1
@@ -995,6 +1043,19 @@ function cmdUnlock(args) {
     }
     if (makeCipher(known.password, f)(head, 0).toString('latin1', 0, 5) !== 'Unity') {
       // 表里有它，但这条密码解不开——顺序或密码本身出了问题，必须现形。
+      if (allowBrute) {
+        const alt = passwords.find((p) => p !== known.password && makeCipher(p, f)(head, 0).toString('latin1', 0, 5) === 'Unity')
+        if (alt) {
+          console.error(t('bruteHit', f, known.label ?? '?'))
+          const n = decryptFile(src, path.join(out, f), alt, f)
+          console.log(t('ok', f, known.label, n.toLocaleString()))
+          matched.push({ label: known.label ?? f, password: alt, hash: f })
+          ok++
+          failed++
+          process.exitCode = 1
+          continue
+        }
+      }
       console.error(t('badMatch', f, known.label ?? '?'))
       failed++
       process.exitCode = 1
