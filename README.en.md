@@ -141,6 +141,19 @@ So pairing is one table lookup, and the three failures each get a name, each cou
 | password count ≠ label count | `[3/5] N password(s) ≠ M label(s) — refusing to guess the order` | the table itself is broken |
 
 Any failure sets the exit code to 1, and every failing name is printed — nothing is silent, nothing
+
+### `--allow-brute`: for investigation only
+
+Trial decryption is off by default. `--allow-brute` brings brute force back, and every hit is annotated,
+still counted as a failure, and still exits 1:
+
+```
+⚠ -1190579293: paired label `sceneresourcesevent` does not open it, but another password does — the order is suspect
+? 1712697374: not in the table, but a brute-force attempt opened it — the table is incomplete
+```
+
+`⚠` means "the pairing is wrong", `?` means "a row is missing". Both are **clues, not proof** —
+whatever brute force recovered never shows up as `✓`.
 garbage is written.
 
 The last case deserves its own note: **when the whole table is broken it stops, rather than reporting
