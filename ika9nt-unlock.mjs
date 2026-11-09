@@ -65,6 +65,7 @@ const MESSAGES = {
     noEntry: (h) => `  ✗ ${h}：这张表里没有它（没有任何 label 能算出这个文件名）`,
     badMatch: (h, l) => `  ✗ ${h}：密码解不开（按 label \`${l}\` 配的，解出来不是 UnityFS）`,
     countMismatch: (p, n) => `  [3/5] 密码 ${p} 条 ≠ label ${n} 个 —— 表不完整，不再猜顺序`,
+    countMismatchStop: '  没有一个包会被解：配不上的表不是「这个文件没有密码」，而是「整张表坏了」。先修表，再解。',
     done: (ok, fail, plain) => `\n[4/4] 解出 ${ok}，失败 ${fail}${plain ? `，明文 ${plain}` : ''}。`,
     skipPlain: (f) => `  · ${f} 本来就是明文，跳过`,
     arekOut: (f, n) => `  AREK.txt 已写到 ${f}（${n} 条，含明文密码）`,
@@ -121,6 +122,7 @@ const MESSAGES = {
     noEntry: (h) => `  ✗ ${h}: not in the table (no label hashes to this filename)`,
     badMatch: (h, l) => `  ✗ ${h}: password does not open it (paired with label \`${l}\`, header is not UnityFS)`,
     countMismatch: (p, n) => `  [3/5] ${p} password(s) ≠ ${n} label(s) — table is incomplete, refusing to guess the order`,
+    countMismatchStop: '  Nothing will be decrypted: an unpaired table does not mean "this file has no password", it means the whole table is broken. Fix the table first.',
     done: (ok, fail, plain) => `\n[4/4] decrypted ${ok}, failed ${fail}${plain ? `, ${plain} already plaintext` : ''}.`,
     skipPlain: (f) => `  · ${f} is already plaintext, skipping`,
     arekOut: (f, n) => `  AREK.txt written to ${f} (${n} entries, plaintext passwords)`,
@@ -177,6 +179,7 @@ const MESSAGES = {
     noEntry: (h) => `  ✗ ${h}：この表に無い（このファイル名になる label が存在しない）`,
     badMatch: (h, l) => `  ✗ ${h}：パスワードで開けない（label \`${l}\` と組んだが、ヘッダが UnityFS でない）`,
     countMismatch: (p, n) => `  [3/5] パスワード ${p} 件 ≠ label ${n} 件 — 表が不完全。順序を推測しない`,
+    countMismatchStop: '  どのバンドルも復号しません。対応の取れない表は「このファイルにパスワードが無い」ではなく「表そのものが壊れている」ということです。まず表を直してください。',
     done: (ok, skip, plain) => `\n[4/4] 復号 ${ok} 件、スキップ ${skip} 件${plain ? `、平文 ${plain} 件` : ''}。`,
     skipPlain: (f) => `  · ${f} は元から平文、スキップ`,
     arekOut: (f, n) => `  AREK.txt を ${f} に書き出しました（${n} 件、平文パスワード）`,
@@ -955,7 +958,8 @@ function cmdUnlock(args) {
     // 所以数量对不上时**不猜**——那是表本身坏了，明说，并且不继续往下降级。
     if (passwords.length !== keyTable.labels.length) {
       console.error(t('countMismatch', passwords.length, keyTable.labels.length))
-      process.exitCode = 1
+      console.error(t('countMismatchStop'))
+      process.exit(1)
     } else {
       keyTable.labels.forEach((label, i) => {
         hashToPassword.set(keyTable.table[label], { label, password: passwords[i] })

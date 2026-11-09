@@ -143,6 +143,11 @@ So pairing is one table lookup, and the three failures each get a name, each cou
 Any failure sets the exit code to 1, and every failing name is printed — nothing is silent, nothing
 garbage is written.
 
+The last case deserves its own note: **when the whole table is broken it stops, rather than reporting
+"no password" for each file.** Those two sentences are far apart — the first says "my table is broken",
+the second says "these files have no password". Mixing them sends you in the wrong direction.
+(Measured 2026-11-09: a broken table used to emit five `noEntry` lines, disguising one root cause as five.)
+
 ## AREK.txt interop
 
 ```
