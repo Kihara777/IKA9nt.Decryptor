@@ -376,6 +376,19 @@ as not-measured (exit 2), not as passing.
 
 ```
 
+```
+node ika9nt-unlock.mjs verify --self-test    # a criterion for the criterion
+```
+
+It builds a few bad files and checks, one by one, that `verify` reacts: empty file, magic only,
+wrong magic, good header with zeros after it. **Any mismatch fails the self-test.**
+
+**Mutation-tested**: making `inspectUnityFS` always return success turns 6 of the 7 rows red.
+
+**It only covers half**: it proves bad files are rejected, not that good files are accepted — that
+needs a real UnityFS fixture, and no sample is in this repo. That direction is covered by running
+`verify` over real decrypted output.
+
 ## Limits
 
 Stated plainly:

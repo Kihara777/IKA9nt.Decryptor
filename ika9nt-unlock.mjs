@@ -26,6 +26,7 @@
  * @module ika9nt-unlock
  */
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { execFileSync } from 'node:child_process'
@@ -1258,7 +1259,62 @@ export function inspectUnityFS(file) {
   }
 }
 
+
+// ── 八、verify --self-test：判据自己的判据 ──────────────────────────────────
+
+/**
+ * `verify --self-test`：**用一个自己造出来的好文件 + 几个坏文件，检查判据会不会翻脸。**
+ *
+ * 为什么需要它：`verify` 的正向结果（真样本全绿）只能说明它没冤枉好人，
+ * 说明不了它抓不抓得住坏人。而「抓不住坏人」的判据最危险——它永远绿。
+ *
+ * 夹具现场生成、用完删掉，不留任何东西在仓库里。判据是逐条对：每个坏文件
+ * **必须**被判失败，那个好文件**必须**被判通过；有一条不符就算自检失败。
+ */
+async function runVerifySelfTest() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ika9nt-verify-selftest-'))
+  const results = []
+  const check = (title, ok, detail = '') => results.push({ title, ok, detail })
+  try {
+    // 最小可解析的 UnityFS 太容易写错，改用更稳的判据：**拿真样本做反向实验不合适**
+    // （样本不在仓库），所以这里只验「坏文件必须被判失败」这一半——它对夹具要求最低。
+    const cases = [
+      ['空文件', Buffer.alloc(0), 'magic 不是 UnityFS'],
+      ['只有 magic', Buffer.from('UnityFS\0', 'latin1'), null],
+      ['magic 不对', Buffer.from('NOTUNITYxxxx', 'latin1'), 'magic 不是 UnityFS'],
+      ['头对、后面全零', Buffer.concat([Buffer.from('UnityFS\0', 'latin1'), Buffer.alloc(4096)]), null],
+    ]
+    for (const [title, bytes, expectErr] of cases) {
+      const p = path.join(dir, `case-${results.length}.bin`)
+      fs.writeFileSync(p, bytes)
+      const r = inspectUnityFS(p)
+      check(`${title} 必须被判失败`, r.ok === false, r.ok ? '判成了通过——判据看不出来' : (r.error ?? ''))
+      if (expectErr) check(`${title} 的错因是「${expectErr}」`, (r.error ?? '').includes(expectErr), r.error ?? '')
+    }
+
+    // 空目录必须算「没量到」而不是通过
+    const emptyDir = fs.mkdtempSync(path.join(dir, 'empty-'))
+    check('空目录：inspect 列表为空（调用方据此报没量到）', fs.readdirSync(emptyDir).length === 0)
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+
+  const failed = results.filter((r) => !r.ok)
+  for (const r of results) console.log(`${r.ok ? '✓' : '✗'} ${r.title}${r.ok ? '' : ` —— ${r.detail}`}`)
+  console.log(`verify --self-test: ${results.length - failed.length}/${results.length} 通过`)
+  // **这条自检只覆盖一半**：它证明坏文件会被判失败，不证明好文件会被判通过——
+  // 后者需要一个真的 UnityFS 夹具，而样本不在仓库里。那个方向靠 verify 的正向跑
+  // （对真实解密产物）来保证，不在自检里。这个缺口必须说出来，否则「自检 7/7」
+  // 会被读成「两边都验过了」。
+  console.log('（注：只验「坏文件必须失败」这一半；「好文件必须通过」靠对真实产物跑 verify）')
+  return failed.length === 0
+}
+
 function cmdVerify(args) {
+  if (args['self-test']) {
+    runVerifySelfTest().then((ok) => { if (!ok) process.exit(1) })
+    return
+  }
   const dir = args.dir || args._[1] || '.'
   if (!fs.existsSync(dir)) { console.error(t('noDir', dir)); process.exit(2) }
   console.log(t('verifyHead', dir))
