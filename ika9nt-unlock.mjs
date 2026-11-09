@@ -54,6 +54,7 @@ const MESSAGES = {
     labelsSumPlain: (n) => `${n} 个密文文件（文件名即盐）`,
     step3: (g, n) => `  [3/4] GUID ${g}，${n} 个 label`,
     noGuidPre: '无 GUID：v2.1 之前的布局',
+    noGuidArek: '跳过（用 AREK 里的密码）',
     step3noguid: (g, n) => `  [3/4] ${g}，${n} 个 label`,
     saltVerified: (n) => `  [2.5] 盐模型：label.GetHashCode() 与 ${n} 条记录全部吻合`,
     saltMismatch: (d) => `  [2.5] 盐模型不成立——算出来的 hash 与 KeyData 对不上，停手：${d}`,
@@ -61,11 +62,13 @@ const MESSAGES = {
     step3b: (t, c, sp, n) => `  [3/4] Substring=${t}（${c} 次，跨度 0x${sp}），切成 ${n} 组`,
     step3arek: (f, n) => `  [3/4] 从 ${f} 读到 ${n} 个密码（跳过反汇编）`,
     ok: (h, label, n, how) => `  ✓ ${h}${label ? ` [${label}]` : ''} → ${n} 字节${how === 'trial' ? '（试错匹配）' : ''}`,
-    skip: (h) => `  ✗ ${h} 没有密码能解出 UnityFS 头`,
-    done: (ok, skip, plain) => `\n[4/4] 解出 ${ok}，跳过 ${skip}${plain ? `，明文 ${plain}` : ''}。`,
+    noEntry: (h) => `  ✗ ${h}：这张表里没有它（没有任何 label 能算出这个文件名）`,
+    badMatch: (h, l) => `  ✗ ${h}：密码解不开（按 label \`${l}\` 配的，解出来不是 UnityFS）`,
+    countMismatch: (p, n) => `  [3/5] 密码 ${p} 条 ≠ label ${n} 个 —— 表不完整，不再猜顺序`,
+    done: (ok, fail, plain) => `\n[4/4] 解出 ${ok}，失败 ${fail}${plain ? `，明文 ${plain}` : ''}。`,
     skipPlain: (f) => `  · ${f} 本来就是明文，跳过`,
     arekOut: (f, n) => `  AREK.txt 已写到 ${f}（${n} 条，含明文密码）`,
-    skipNote: '\n跳过说明：判据是解出来的头必须是 `UnityFS`，解错会跳过而不是产出垃圾。',
+    skipNote: '\n说明：判据是解出来的头必须是 `UnityFS`。解不开的逐条报出来、计入失败，既不产出垃圾，也不停下——后面的包照解。',
     noneOk: '一个都没解出来，可能是加密器版本变了（例如 salt 不再等于文件名）。',
     noneOk2: '用仓库 README 里「新旧加密包的对照」一节比对，或到仓库开 issue 附上游戏名与版本。',
     arekStale: '  提示：AREK.txt 里的密码是版本相关的；如果来自别的版本，这里会全部解不出来。',
@@ -107,6 +110,7 @@ const MESSAGES = {
     labelsSumPlain: (n) => `${n} ciphertext file(s) (filename is the salt)`,
     step3: (g, n) => `  [3/4] GUID ${g}, ${n} labels`,
     noGuidPre: 'no GUID: pre-v2.1 layout',
+    noGuidArek: 'skipped (using passwords from AREK)',
     step3noguid: (g, n) => `  [3/4] ${g}, ${n} labels`,
     saltVerified: (n) => `  [2.5] salt model: label.GetHashCode() matches all ${n} records`,
     saltMismatch: (d) => `  [2.5] salt model does NOT hold — computed hash disagrees with KeyData, stopping: ${d}`,
@@ -114,11 +118,13 @@ const MESSAGES = {
     step3b: (t, c, sp, n) => `  [3/4] Substring=${t} (${c} calls, span 0x${sp}), split into ${n} groups`,
     step3arek: (f, n) => `  [3/4] read ${n} passwords from ${f} (disassembly skipped)`,
     ok: (h, label, n, how) => `  ✓ ${h}${label ? ` [${label}]` : ''} → ${n} bytes${how === 'trial' ? ' (trial match)' : ''}`,
-    skip: (h) => `  ✗ ${h}: no password yields a UnityFS header`,
-    done: (ok, skip, plain) => `\n[4/4] decrypted ${ok}, skipped ${skip}${plain ? `, ${plain} already plaintext` : ''}.`,
+    noEntry: (h) => `  ✗ ${h}: not in the table (no label hashes to this filename)`,
+    badMatch: (h, l) => `  ✗ ${h}: password does not open it (paired with label \`${l}\`, header is not UnityFS)`,
+    countMismatch: (p, n) => `  [3/5] ${p} password(s) ≠ ${n} label(s) — table is incomplete, refusing to guess the order`,
+    done: (ok, fail, plain) => `\n[4/4] decrypted ${ok}, failed ${fail}${plain ? `, ${plain} already plaintext` : ''}.`,
     skipPlain: (f) => `  · ${f} is already plaintext, skipping`,
     arekOut: (f, n) => `  AREK.txt written to ${f} (${n} entries, plaintext passwords)`,
-    skipNote: '\nNote: the criterion is that the decrypted header must be `UnityFS`; a wrong password is skipped rather than written out as garbage.',
+    skipNote: '\nNote: the criterion is that the decrypted header must be `UnityFS`. A file that fails is reported by name and counted as a failure — no garbage is written and the run continues.',
     noneOk: 'Nothing decrypted — the encryptor version may have changed (e.g. salt is no longer the filename).',
     noneOk2: 'Compare against the "Old vs. new packages" section in the README, or open an issue with the game name and version.',
     arekStale: '  Note: passwords in AREK.txt are version-specific; from a different build, they will all fail here.',
@@ -160,6 +166,7 @@ const MESSAGES = {
     labelsSumPlain: (n) => `暗号文 ${n} 件（ファイル名が salt）`,
     step3: (g, n) => `  [3/4] GUID ${g}、${n} 個の label`,
     noGuidPre: 'GUID なし：v2.1 以前のレイアウト',
+    noGuidArek: 'スキップ（AREK のパスワードを使用）',
     step3noguid: (g, n) => `  [3/4] ${g}、${n} 個の label`,
     saltVerified: (n) => `  [2.5] salt モデル：label.GetHashCode() が ${n} 件すべてと一致`,
     saltMismatch: (d) => `  [2.5] salt モデル不成立 — 計算値が KeyData と一致しません。停止します：${d}`,
@@ -167,7 +174,9 @@ const MESSAGES = {
     step3b: (t, c, sp, n) => `  [3/4] Substring=${t}（${c} 回、跨度 0x${sp}）、${n} グループに分割`,
     step3arek: (f, n) => `  [3/4] ${f} から ${n} 個のパスワードを読み込み（逆アセンブルを省略）`,
     ok: (h, label, n, how) => `  ✓ ${h}${label ? ` [${label}]` : ''} → ${n} バイト${how === 'trial' ? '（試行錯誤による一致）' : ''}`,
-    skip: (h) => `  ✗ ${h}：UnityFS ヘッダになるパスワードが無い`,
+    noEntry: (h) => `  ✗ ${h}：この表に無い（このファイル名になる label が存在しない）`,
+    badMatch: (h, l) => `  ✗ ${h}：パスワードで開けない（label \`${l}\` と組んだが、ヘッダが UnityFS でない）`,
+    countMismatch: (p, n) => `  [3/5] パスワード ${p} 件 ≠ label ${n} 件 — 表が不完全。順序を推測しない`,
     done: (ok, skip, plain) => `\n[4/4] 復号 ${ok} 件、スキップ ${skip} 件${plain ? `、平文 ${plain} 件` : ''}。`,
     skipPlain: (f) => `  · ${f} は元から平文、スキップ`,
     arekOut: (f, n) => `  AREK.txt を ${f} に書き出しました（${n} 件、平文パスワード）`,
@@ -863,7 +872,7 @@ function cmdUnlock(args) {
   if (assets) {
     try { keyTable = findLabels(assets) } catch { keyTable = null }
   }
-  const guidNote = g ? g.guid : (mapPasswords ? t('noGuidPre') : t('noGuidNoData'))
+  const guidNote = g ? g.guid : (fromArek ? t('noGuidArek') : (mapPasswords ? t('noGuidPre') : t('noGuidNoData')))
   const labelCount = keyTable ? keyTable.labels.length : 0
   console.log(g ? t('step3', g.guid, labelCount) : t('step3noguid', guidNote, labelCount))
 
@@ -940,15 +949,25 @@ function cmdUnlock(args) {
   if (fromArek) {
     // AREK 里就是「label password hash」，直接按 hash 建表，不需要和 KeyData 对齐
     for (const r of readArek(args['arek-in'])) hashToPassword.set(r.hash, { label: r.label, password: r.password })
-  } else if (keyTable && passwords.length === keyTable.labels.length) {
-    keyTable.labels.forEach((label, i) => {
-      hashToPassword.set(keyTable.table[label], { label, password: passwords[i] })
-    })
+  } else if (keyTable) {
+    // 顺序是精确的：源码里 label 与 password 出自同一个 packages[i] 对象，在同一次
+    // writer.Write 里成对写出，编译后就是 cctor 里相邻的两次 Add。
+    // 所以数量对不上时**不猜**——那是表本身坏了，明说，并且不继续往下降级。
+    if (passwords.length !== keyTable.labels.length) {
+      console.error(t('countMismatch', passwords.length, keyTable.labels.length))
+      process.exitCode = 1
+    } else {
+      keyTable.labels.forEach((label, i) => {
+        hashToPassword.set(keyTable.table[label], { label, password: passwords[i] })
+      })
+    }
   }
 
-  // 4. 解密并配对
+  // 4. 解密。配对只查表，**不做逐条试解**：
+  //    试解会把「顺序错了」这个事实伪装成「解开了」，而那正是最该被发现的东西。
+  //    解不开就报出来、计入失败、继续下一个——错误不阻塞后续，但绝不静默。
   fs.mkdirSync(out, { recursive: true })
-  let ok = 0, skipped = 0, plain = 0
+  let ok = 0, failed = 0, plain = 0
   const matched = []   // { password, hash } —— 给 --arek-out 用
   for (const f of fs.readdirSync(saDir).filter(f => /^-?\d+$/.test(f))) {
     const src = path.join(saDir, f)
@@ -963,35 +982,34 @@ function cmdUnlock(args) {
     }
 
     const known = hashToPassword.get(f)
-    let pw = null, label = null, how = ''
-
-    if (known && makeCipher(known.password, f)(head, 0).toString('latin1', 0, 5) === 'Unity') {
-      pw = known.password; label = known.label; how = '按表'
-    } else {
-      // 表对不上（顺序假设不成立 / label 数不一致）时才逐个试，并明确标注
-      const alt = passwords.find(p => makeCipher(p, f)(head, 0).toString('latin1', 0, 5) === 'Unity')
-      if (alt) { pw = alt; how = '试错' }
-    }
-
-    if (!pw) {
-      console.log(t('skip', f))
-      skipped++
+    if (!known) {
+      // 这个文件在表里没有归属：要么 label 算不出它，要么表不完整。
+      console.error(t('noEntry', f))
+      failed++
+      process.exitCode = 1
       continue
     }
-    const n = decryptFile(src, path.join(out, f), pw, f)
-    console.log(t('ok', f, label, n.toLocaleString(), how === '试错' ? 'trial' : ''))
-    matched.push({ label: label ?? f, password: pw, hash: f })
+    if (makeCipher(known.password, f)(head, 0).toString('latin1', 0, 5) !== 'Unity') {
+      // 表里有它，但这条密码解不开——顺序或密码本身出了问题，必须现形。
+      console.error(t('badMatch', f, known.label ?? '?'))
+      failed++
+      process.exitCode = 1
+      continue
+    }
+    const n = decryptFile(src, path.join(out, f), known.password, f)
+    console.log(t('ok', f, known.label, n.toLocaleString()))
+    matched.push({ label: known.label ?? f, password: known.password, hash: f })
     ok++
   }
-  console.log(t('done', ok, skipped, plain))
+  console.log(t('done', ok, failed, plain))
   if (keyTable && ok < keyTable.labels.length) {
-    console.log(t('unlockMismatch', keyTable.labels.length, ok, skipped, plain))
+    console.log(t('unlockMismatch', keyTable.labels.length, ok, failed, plain))
   }
   if (args['arek-out'] && matched.length) {
     const n = writeArek(args['arek-out'], matched)
     console.log(t('arekOut', args['arek-out'], n))
   }
-  if (skipped) {
+  if (failed) {
     console.log(t('skipNote'))
     if (ok === 0) {
       console.log(t('noneOk'))
