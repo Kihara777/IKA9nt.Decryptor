@@ -54,6 +54,9 @@ const MESSAGES = {
     labelsSumPlain: (n) => `${n} 个密文文件（文件名即盐）`,
     step3: (g, n) => `  [3/4] GUID ${g}，${n} 个 label`,
     noGuidPre: '（无 GUID：v2.1 之前的布局）',
+    saltVerified: (n) => `  [2.5] 盐模型：label.GetHashCode() 与 ${n} 条记录全部吻合`,
+    saltMismatch: (d) => `  [2.5] 盐模型不成立——算出来的 hash 与 KeyData 对不上，停手：${d}`,
+    saltDerived: (n) => `  [2.5] 没有 KeyData，用 label.GetHashCode() 反查出 ${n} 个 label（靠命中实有文件自验证）`,
     step3b: (t, c, sp, n) => `  [3/4] Substring=${t}（${c} 次，跨度 0x${sp}），切成 ${n} 组`,
     step3arek: (f, n) => `  [3/4] 从 ${f} 读到 ${n} 个密码（跳过反汇编）`,
     ok: (h, label, n, how) => `  ✓ ${h}${label ? ` [${label}]` : ''} → ${n} 字节${how === 'trial' ? '（试错匹配）' : ''}`,
@@ -103,6 +106,9 @@ const MESSAGES = {
     labelsSumPlain: (n) => `${n} ciphertext file(s) (filename is the salt)`,
     step3: (g, n) => `  [3/4] GUID ${g}, ${n} labels`,
     noGuidPre: '(no GUID: pre-v2.1 layout)',
+    saltVerified: (n) => `  [2.5] salt model: label.GetHashCode() matches all ${n} records`,
+    saltMismatch: (d) => `  [2.5] salt model does NOT hold — computed hash disagrees with KeyData, stopping: ${d}`,
+    saltDerived: (n) => `  [2.5] no KeyData; recovered ${n} label(s) from label.GetHashCode() by matching real filenames`,
     step3b: (t, c, sp, n) => `  [3/4] Substring=${t} (${c} calls, span 0x${sp}), split into ${n} groups`,
     step3arek: (f, n) => `  [3/4] read ${n} passwords from ${f} (disassembly skipped)`,
     ok: (h, label, n, how) => `  ✓ ${h}${label ? ` [${label}]` : ''} → ${n} bytes${how === 'trial' ? ' (trial match)' : ''}`,
@@ -152,6 +158,9 @@ const MESSAGES = {
     labelsSumPlain: (n) => `暗号文 ${n} 件（ファイル名が salt）`,
     step3: (g, n) => `  [3/4] GUID ${g}、${n} 個の label`,
     noGuidPre: '（GUID なし：v2.1 以前のレイアウト）',
+    saltVerified: (n) => `  [2.5] salt モデル：label.GetHashCode() が ${n} 件すべてと一致`,
+    saltMismatch: (d) => `  [2.5] salt モデル不成立 — 計算値が KeyData と一致しません。停止します：${d}`,
+    saltDerived: (n) => `  [2.5] KeyData 無し。label.GetHashCode() で ${n} 件の label を実ファイル名との一致から逆引き`,
     step3b: (t, c, sp, n) => `  [3/4] Substring=${t}（${c} 回、跨度 0x${sp}）、${n} グループに分割`,
     step3arek: (f, n) => `  [3/4] ${f} から ${n} 個のパスワードを読み込み（逆アセンブルを省略）`,
     ok: (h, label, n, how) => `  ✓ ${h}${label ? ` [${label}]` : ''} → ${n} バイト${how === 'trial' ? '（試行錯誤による一致）' : ''}`,
@@ -312,6 +321,91 @@ export function findPasswordMap(metadataPath, { minChars = 15, maxChars = 60 } =
     hits.push({ index: i, value: s })
   }
   return { version, candidates: hits }
+}
+
+// ── 一·六、盐从标签算出来 ───────────────────────────────────────────────────
+
+/**
+ * `label → hash`：**盐是 label 的 GetHashCode，不是存下来的随机数**。
+ *
+ * 依据（插件源码 `Editor/Main/EncrypterEditor.cs`）：
+ *
+ *     int hash = packages[p].packageList[i].label.GetHashCode();
+ *     reference.hash = hash;
+ *
+ * 这里复现的是 .NET Framework / Mono 的 `String.GetHashCode()`——
+ * `h1 = h2 = 5381`，奇数位 `h1 = h1*33 ^ c`，偶数位同理，最后 `h1 + h2*1566083941`。
+ * Unity 走 Mono，所以它是**确定性**的（进程级随机种子是 .NET Core 之后才有的）。
+ *
+ * ## 这条为什么重要
+ *
+ * 它把「文件名」从**数据**降级成**函数**：给定 label 就能算出该配哪个文件，
+ * 不必读 KeyData 的 hash 表。反过来也给 KeyData 一条校验——算出来和存的对不上，
+ * 说明表坏了，或者这个假设在这一版不成立。
+ *
+ * ## 边界
+ *
+ * 绑死在 Mono 的实现上。哪天运行时换掉（或 Unity 改实现），结果会**整体偏移**，
+ * 而且不会报错。所以用之前先拿已知的 label→hash 对过一遍，见 `verifySaltModel`。
+ */
+export function saltFromLabel(label) {
+  let h1 = 5381
+  let h2 = h1
+  for (let i = 0; i < label.length; i += 2) {
+    h1 = ((h1 << 5) + h1) ^ label.charCodeAt(i)
+    h1 |= 0
+    if (i === label.length - 1) break
+    h2 = ((h2 << 5) + h2) ^ label.charCodeAt(i + 1)
+    h2 |= 0
+  }
+  return (h1 + Math.imul(h2, 1566083941)) | 0
+}
+
+/**
+ * 从 metadata 字面量里找出**真的是 label** 的那些字符串。
+ *
+ * 判据不是「看起来像」（前缀、长度那一套都会误伤），而是**自验证**：
+ * 算出来的 hash 必须命中 `StreamingAssets` 里实有的文件名。
+ * 随机字符串撞上某个具体文件名的概率是 2⁻³² 量级，一个包里不会有第二个。
+ *
+ * 这是**没有 KeyData 时的替代路径**：特典 2301 就是靠它从「试解」变成「算出来」的。
+ */
+export function findLabelsByHash(metadataPath, presentHashes) {
+  const b = fs.readFileSync(metadataPath)
+  const magic = b.readUInt32LE(0)
+  if (magic !== 0xfab11baf) throw new Error(`不是 IL2CPP metadata（magic=0x${magic.toString(16)}）`)
+  const litOff = b.readUInt32LE(8)
+  const litSize = b.readUInt32LE(12)
+  const dataOff = b.readUInt32LE(16)
+  const count = Math.floor(litSize / 8)
+  const byHash = new Map()
+  for (let i = 0; i < count; i++) {
+    const len = b.readUInt32LE(litOff + i * 8)
+    const di = b.readInt32LE(litOff + i * 8 + 4)
+    if (len < 3 || len > 64 || di < 0) continue
+    const raw = b.subarray(dataOff + di, dataOff + di + len)
+    if (raw.length !== len) continue
+    const s = raw.toString('utf8')
+    if (!/^[A-Za-z0-9_]+$/.test(s)) continue
+    const h = String(saltFromLabel(s))
+    if (presentHashes.has(h)) byHash.set(h, s)
+  }
+  return byHash
+}
+
+/**
+ * 校验「盐 = label.GetHashCode」这条模型在**这一份数据上**是否成立。
+ *
+ * 拿已知的 label→hash 对当对照：全部对上才算模型可用。对不上时必须停手——
+ * 继续用算出来的盐，只会把「解不开」变成「解错了」，后者更难发现。
+ */
+export function verifySaltModel(pairs) {
+  const bad = []
+  for (const { label, hash } of pairs) {
+    const computed = String(saltFromLabel(label))
+    if (computed !== String(hash)) bad.push({ label, hash, computed })
+  }
+  return { ok: bad.length === 0, checked: pairs.length, bad }
 }
 
 // ── 二、GUID ────────────────────────────────────────────────────────────────
@@ -513,7 +607,13 @@ export function passwordFromBlock(block, passCharacter, guid) {
 }
 
 export function makeCipher(password, hash) {
-  const key = crypto.pbkdf2Sync(Buffer.from(password.trim(), 'utf8'), Buffer.from(String(hash), 'utf8'), 1000, 32, 'sha1')
+  // 盐 = hash.ToString()，**不足 8 位补 '0'**（EncrypterCore.GetSalt 的 while 循环）。
+  // 这一条以前没实现：样本里所有 hash 都 ≥8 位，所以从没暴露过；
+  // 但只要有一个短 hash，盐就算错，而症状是「没有密码能解出 UnityFS 头」——
+  // 看起来像密码错了，实际是盐错了。
+  let salt = String(hash).trim()
+  while (salt.length < 8) salt += '0'
+  const key = crypto.pbkdf2Sync(Buffer.from(password.trim(), 'utf8'), Buffer.from(salt, 'utf8'), 1000, 32, 'sha1')
   const cipher = crypto.createCipheriv('aes-256-ecb', key, null)
   cipher.setAutoPadding(false)
   const nonce = Buffer.alloc(16)
@@ -728,9 +828,11 @@ function cmdUnlock(args) {
   const fromArek = !!args['arek-in']
   let pc = null
   let mapPasswords = null
+  let mdPath = null
   if (!fromArek) {
     const md = walk(game).find(f => f.endsWith('global-metadata.dat'))
     if (!md) { console.error(t('noMD')); process.exit(2) }
+    mdPath = md
     try {
       pc = findPassCharacter(md)
       console.log(t('step1', pc.chosen.value.length))
@@ -760,6 +862,51 @@ function cmdUnlock(args) {
   }
   const guidNote = g ? g.guid : (mapPasswords ? t('noGuidPre') : t('noGuidNoData'))
   console.log(t('step3', guidNote, keyTable ? keyTable.labels.length : 0))
+
+  // 2.5 盐模型：盐 = label.GetHashCode()，所以文件名是 label 的函数。
+  //   · 有 KeyData → 用它的 label→hash 对校验这个模型，对不上就停手（世界变了）
+  //   · 没 KeyData → 反过来用：拿算出来的 hash 找命中的文件，命中的字符串就是 label
+  // 只统计**密文**：明文包本来就有 UnityFS 头，没有「解」这回事，
+  // 把它们的文件名也当成 label 候选会让 label 数多出来，配对就退回试解了。
+  const presentHashes = new Set(
+    fs.readdirSync(saDir).filter((f) => {
+      if (!/^-?\d+$/.test(f)) return false
+      const fd = fs.openSync(path.join(saDir, f), 'r')
+      const head = Buffer.alloc(8)
+      try { fs.readSync(fd, head, 0, 8, 0) } catch { return false } finally { fs.closeSync(fd) }
+      return head.toString('latin1', 0, 7) !== 'UnityFS'
+    }),
+  )
+  if (keyTable && keyTable.pairs.length) {
+    const check = verifySaltModel(keyTable.pairs.map((p, i) => ({ label: keyTable.labels[i], hash: p.hash })))
+    if (check.ok) {
+      console.log(t('saltVerified', check.checked))
+    } else {
+      // 模型的边界：算法绑死在 Mono 上。对不上说明这一版不是那个实现，
+      // 继续用算出来的盐只会把「解不开」变成「解错了」——所以停下。
+      console.error(t('saltMismatch', JSON.stringify(check.bad.slice(0, 3))))
+      process.exit(1)
+    }
+  } else if (mdPath) {
+    const derived = findLabelsByHash(mdPath, presentHashes)
+    if (derived.size) {
+      const entries = [...derived.entries()]
+      const table = {}
+      const byHash = {}
+      for (const [hash, label] of entries) {
+        table[label] = hash
+        byHash[hash] = { label, assetPath: '' }
+      }
+      keyTable = {
+        guid: null,
+        labels: entries.map(([, label]) => label),
+        pairs: entries.map(([hash]) => ({ assetPath: '', hash })),
+        table,
+        byHash,
+      }
+      console.log(t('saltDerived', derived.size))
+    }
+  }
 
   // 3. 密码：优先读 AREK.txt（省掉 41 MB 反汇编），否则从 GameAssembly 推导
   let passwords
