@@ -64,10 +64,11 @@ const MESSAGES = {
     ok: (h, label, n, how) => `  ✓ ${h}${label ? ` [${label}]` : ''} → ${n} 字节${how === 'trial' ? '（试错匹配）' : ''}`,
     noEntry: (h) => `  ✗ ${h}：这张表里没有它（没有任何 label 能算出这个文件名）`,
     badMatch: (h, l) => `  ✗ ${h}：密码解不开（按 label \`${l}\` 配的，解出来不是 UnityFS）`,
+    stuck: (h) => `  ! ${h}：穷举也解不开——信息不够，它在这，但开不了`,
+    stuckSum: (n) => `  未解开 ${n} 个：文件在，但表里没有能开它的东西`,
     countMismatch: (p, n) => `  [3/5] 密码 ${p} 条 ≠ label ${n} 个 —— 表不完整，不再猜顺序`,
     bruteOn: '  为了排查顺序：对所有解不开的文件逐条试密码（--allow-brute）。命中的会标注，这不是证据，只是线索。',
     bruteHit: (h, l) => `  ⚠ ${h}：按表配的 label \`${l}\` 解不开，但另一条密码解得开——顺序可疑`,
-    bruteFound: (h) => `  ? ${h}：表里没有它，但穷举解开了——表缺这一条`,
     bruteFallback: (h) => `  ? ${h}：表根本没建成（数量不等），密码是从 metadata 兜底找回来的`,
     bruteFound: (h) => `  ? ${h}：表里没有它，但穷举解开了——表缺这一条`,
     countMismatchStop: '  没有一个包会被解：配不上的表不是「这个文件没有密码」，而是「整张表坏了」。先修表，再解。',
@@ -126,6 +127,8 @@ const MESSAGES = {
     ok: (h, label, n, how) => `  ✓ ${h}${label ? ` [${label}]` : ''} → ${n} bytes${how === 'trial' ? ' (trial match)' : ''}`,
     noEntry: (h) => `  ✗ ${h}: not in the table (no label hashes to this filename)`,
     badMatch: (h, l) => `  ✗ ${h}: password does not open it (paired with label \`${l}\`, header is not UnityFS)`,
+    stuck: (h) => `  ! ${h}: brute force could not open it either — the file is here, but nothing can open it`,
+    stuckSum: (n) => `  ${n} unopened: present on disk, but nothing in the table opens it`,
     countMismatch: (p, n) => `  [3/5] ${p} password(s) ≠ ${n} label(s) — table is incomplete, refusing to guess the order`,
     bruteOn: '  Investigating the order: trying every password on every unopened file (--allow-brute). A hit is annotated; it is a clue, not proof.',
     bruteHit: (h, l) => `  ⚠ ${h}: paired label \`${l}\` does not open it, but another password does — the order is suspect`,
@@ -187,6 +190,8 @@ const MESSAGES = {
     ok: (h, label, n, how) => `  ✓ ${h}${label ? ` [${label}]` : ''} → ${n} バイト${how === 'trial' ? '（試行錯誤による一致）' : ''}`,
     noEntry: (h) => `  ✗ ${h}：この表に無い（このファイル名になる label が存在しない）`,
     badMatch: (h, l) => `  ✗ ${h}：パスワードで開けない（label \`${l}\` と組んだが、ヘッダが UnityFS でない）`,
+    stuck: (h) => `  ! ${h}：総当たりでも開けない — ファイルは在るが、開けるものが無い`,
+    stuckSum: (n) => `  未復号 ${n} 件：ファイルは在るが、表の中に開けるものがない`,
     countMismatch: (p, n) => `  [3/5] パスワード ${p} 件 ≠ label ${n} 件 — 表が不完全。順序を推測しない`,
     bruteOn: '  順序の調査：開けないファイルすべてに全パスワードを試します（--allow-brute）。当たった行には注記します。証拠ではなく手がかりです。',
     bruteHit: (h, l) => `  ⚠ ${h}：label \`${l}\` では開かないが、別のパスワードでは開ける — 順序が疑わしい`,
@@ -998,7 +1003,7 @@ function cmdUnlock(args) {
   //    试解会把「顺序错了」这个事实伪装成「解开了」，而那正是最该被发现的东西。
   //    解不开就报出来、计入失败、继续下一个——错误不阻塞后续，但绝不静默。
   fs.mkdirSync(out, { recursive: true })
-  let ok = 0, failed = 0, plain = 0
+  let ok = 0, failed = 0, plain = 0, stuck = 0
   const matched = []   // { password, hash } —— 给 --arek-out 用
   for (const f of fs.readdirSync(saDir).filter(f => /^-?\d+$/.test(f))) {
     const src = path.join(saDir, f)
@@ -1043,8 +1048,11 @@ function cmdUnlock(args) {
           continue
         }
       }
-      console.error(t('noEntry', f))
+      // 开了穷举还是解不开：文件确实在磁盘上，但没有任何一条密码能开它。
+      // 这不是「判死」，是「信息不够」——用 ! 标，和 ✗（明确判死）分开。
+      console.error(allowBrute ? t('stuck', f) : t('noEntry', f))
       failed++
+      if (allowBrute) stuck++
       process.exitCode = 1
       continue
     }
@@ -1063,8 +1071,9 @@ function cmdUnlock(args) {
           continue
         }
       }
-      console.error(t('badMatch', f, known.label ?? '?'))
+      console.error(allowBrute ? t('stuck', f) : t('badMatch', f, known.label ?? '?'))
       failed++
+      if (allowBrute) stuck++
       process.exitCode = 1
       continue
     }
@@ -1081,6 +1090,7 @@ function cmdUnlock(args) {
     const n = writeArek(args['arek-out'], matched)
     console.log(t('arekOut', args['arek-out'], n))
   }
+  if (stuck) console.log(t('stuckSum', stuck))
   if (failed) {
     console.log(t('skipNote'))
     if (ok === 0) {

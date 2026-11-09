@@ -345,6 +345,19 @@ No seed, no derivable relation to the label.
 - **Of the 6 password candidates in Extra v1.1.3 only 1 has a shipped file**; whether the other 5 belong
   to the DLC-excluded packages, there is no evidence either way.
 
+### Three terminal states
+
+Every ciphertext lands in exactly one of three, and the marker tells you what to fix:
+
+| Marker | Meaning | What to do |
+|---|---|---|
+| `✓` | paired, decrypted | — |
+| `?` | not paired, recovered by brute force (`--allow-brute`) | a row is missing, or the table was never built |
+| `!` | present on disk, but brute force cannot open it either | nothing in the table opens it |
+
+`!` is not `✗`: `✗` is a **verdict** (the table is broken, the password is wrong), while `!` means
+**not enough information** — the file is really there, no known password opens it.
+
 ## Limits
 
 Stated plainly:
