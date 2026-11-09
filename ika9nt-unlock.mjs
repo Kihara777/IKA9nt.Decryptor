@@ -67,7 +67,9 @@ const MESSAGES = {
     countMismatch: (p, n) => `  [3/5] 密码 ${p} 条 ≠ label ${n} 个 —— 表不完整，不再猜顺序`,
     bruteOn: '  为了排查顺序：对所有解不开的文件逐条试密码（--allow-brute）。命中的会标注，这不是证据，只是线索。',
     bruteHit: (h, l) => `  ⚠ ${h}：按表配的 label \`${l}\` 解不开，但另一条密码解得开——顺序可疑`,
-    bruteFound: (h) => `  ? ${h}：表里没有它，但穷举解开了——表不完整`,
+    bruteFound: (h) => `  ? ${h}：表里没有它，但穷举解开了——表缺这一条`,
+    bruteFallback: (h) => `  ? ${h}：表根本没建成（数量不等），密码是从 metadata 兜底找回来的`,
+    bruteFound: (h) => `  ? ${h}：表里没有它，但穷举解开了——表缺这一条`,
     countMismatchStop: '  没有一个包会被解：配不上的表不是「这个文件没有密码」，而是「整张表坏了」。先修表，再解。',
     done: (ok, fail, plain) => `\n[4/4] 解出 ${ok}，失败 ${fail}${plain ? `，明文 ${plain}` : ''}。`,
     skipPlain: (f) => `  · ${f} 本来就是明文，跳过`,
@@ -127,7 +129,8 @@ const MESSAGES = {
     countMismatch: (p, n) => `  [3/5] ${p} password(s) ≠ ${n} label(s) — table is incomplete, refusing to guess the order`,
     bruteOn: '  Investigating the order: trying every password on every unopened file (--allow-brute). A hit is annotated; it is a clue, not proof.',
     bruteHit: (h, l) => `  ⚠ ${h}: paired label \`${l}\` does not open it, but another password does — the order is suspect`,
-    bruteFound: (h) => `  ? ${h}: not in the table, but a brute-force attempt opened it — the table is incomplete`,
+    bruteFound: (h) => `  ? ${h}: not in the table, but a brute-force attempt opened it — one row is missing`,
+    bruteFallback: (h) => `  ? ${h}: the table was never built (counts differ); the password came from metadata`,
     countMismatchStop: '  Nothing will be decrypted: an unpaired table does not mean "this file has no password", it means the whole table is broken. Fix the table first.',
     done: (ok, fail, plain) => `\n[4/4] decrypted ${ok}, failed ${fail}${plain ? `, ${plain} already plaintext` : ''}.`,
     skipPlain: (f) => `  · ${f} is already plaintext, skipping`,
@@ -187,7 +190,8 @@ const MESSAGES = {
     countMismatch: (p, n) => `  [3/5] パスワード ${p} 件 ≠ label ${n} 件 — 表が不完全。順序を推測しない`,
     bruteOn: '  順序の調査：開けないファイルすべてに全パスワードを試します（--allow-brute）。当たった行には注記します。証拠ではなく手がかりです。',
     bruteHit: (h, l) => `  ⚠ ${h}：label \`${l}\` では開かないが、別のパスワードでは開ける — 順序が疑わしい`,
-    bruteFound: (h) => `  ? ${h}：表に無いが、総当たりで開けた — 表が不完全`,
+    bruteFound: (h) => `  ? ${h}：表に無いが、総当たりで開けた — 一行欠けている`,
+    bruteFallback: (h) => `  ? ${h}：表自体が構築されていない（件数不一致）。パスワードは metadata から拾った`,
     countMismatchStop: '  どのバンドルも復号しません。対応の取れない表は「このファイルにパスワードが無い」ではなく「表そのものが壊れている」ということです。まず表を直してください。',
     done: (ok, skip, plain) => `\n[4/4] 復号 ${ok} 件、スキップ ${skip} 件${plain ? `、平文 ${plain} 件` : ''}。`,
     skipPlain: (f) => `  · ${f} は元から平文、スキップ`,
@@ -957,6 +961,7 @@ function cmdUnlock(args) {
     passwords = blocks.map(b => passwordFromBlock(b, pc.chosen.value, g.guid))
   }
 
+
   // label 与密码的对应：KeyData 里 label 和 hash 同序，密码块按 map 写入序排列。
   // 两段都按「第 i 个配第 i 个」对齐——这是这次不再需要穷举的关键。
   // 穷举是个**显式开关**，不是默认行为。理由见下方「配对只查表」：试解会把
@@ -965,6 +970,7 @@ function cmdUnlock(args) {
   const allowBrute = !!args['allow-brute']
   if (allowBrute) console.error(t('bruteOn'))
 
+  let tableBuilt = true
   const hashToPassword = new Map()
   if (fromArek) {
     // AREK 里就是「label password hash」，直接按 hash 建表，不需要和 KeyData 对齐
@@ -980,6 +986,7 @@ function cmdUnlock(args) {
         process.exit(1)
       }
       // --allow-brute：表配不上时仍继续，靠逐条试解给出线索。此时标签不可信。
+      tableBuilt = false
     } else {
       keyTable.labels.forEach((label, i) => {
         hashToPassword.set(keyTable.table[label], { label, password: passwords[i] })
@@ -1026,7 +1033,7 @@ function cmdUnlock(args) {
           }
         }
         if (hit) {
-          console.error(t('bruteFound', f))
+          console.error(tableBuilt ? t('bruteFound', f) : t('bruteFallback', f))
           const n = decryptFile(src, path.join(out, f), hit, f)
           console.log(t('ok', f, null, n.toLocaleString()))
           matched.push({ label: f, password: hit, hash: f })
