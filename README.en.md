@@ -226,6 +226,87 @@ disabled feature — **there is no evidence either way yet**.
 - "How many decrypted" must not be a hard-coded number. Compare the **KeyData declaration count**
   against the **actual file count** in `StreamingAssets`; the difference is what is genuinely missing.
 
+## Known labels, salts and passwords
+
+**The salt is the ciphertext filename** — `GetSalt(label)` returns the hash as a string, and this holds
+in every version tested. The table below is measured, and every row passed the same check: the first
+four decrypted bytes are `UnityFS`.
+
+| Version (build date) | metadata | implementation | passwords | note |
+|---|---|---|---|---|
+| Cien bonus 2212+ (2022-12-28) | v24 | `Encrypter.Demo` | 1 | ships only `sceneresourcesevent` |
+| Cien bonus 2301 (2023-01-31) | v24 | `Encrypter.Demo` | 1 | KeyData not at the usual place, see below |
+| Cien bonus 2302 (2023-02-25) | v24 | `Encrypter.Demo` | 1 | |
+| Base game 1.0 (2023-09-16) | v24 | `Encrypter.Demo` | 5 | |
+| いちゃらぶ Extra v1.1.3 (2025-01-10) | v24 | `Encrypter.Demo` | 6 | declares 6, ships 1 (the rest are excluded at build time as DLC) |
+| Base game 2.2.2 (2026-07-01) | v31 | full | 8 | `passCharacter` + `Substring`, not plaintext |
+
+### The salt is `label.GetHashCode()`
+
+The generator is one line in the plugin source:
+
+```csharp
+// Editor/Main/EncrypterEditor.cs
+int hash = packages[p].packageList[i].label.GetHashCode();
+reference.hash = hash;
+```
+
+`GetSalt(label)` then stringifies that hash and pads it with `'0'` to at least 8 characters:
+
+```csharp
+salt = KeyData.reference[labelName].hash.ToString();
+while (salt.Length < 8) salt += "0";
+```
+
+So **the salt is a function of the label, and has nothing to do with the password.** What is reproduced
+here is .NET Framework / Mono's `String.GetHashCode()` — `h1 = h2 = 5381`, odd characters
+`h1 = h1*33 ^ c`, even ones likewise, finally `h1 + h2*1566083941`. Unity runs on Mono, so it is
+**deterministic** (process-wide random seeds only arrived with .NET Core).
+
+Six known pairs all match:
+
+```
+sceneresourcesevent    -1190579293      sceneresourcestop       1712697374
+sceneresourcesbattle    -330351619      sceneresourcesevent2    1999908157
+sceneresourcestitle       66086011      sceneresourcesextra     1208925433
+```
+
+**What this buys: KeyData is no longer required.** The filename follows from the label, so a label tells
+you which file to pair with; and in reverse, computing hashes and matching them against real filenames
+recovers the labels themselves — the check is **self-verifying**, since a random string hitting one
+specific filename is on the order of 2⁻³². The Cien bonus 2301 ships no KeyData at all; this is how its
+single label went from "trial and error" to "computed".
+
+**Its boundary matters.** The algorithm is pinned to Mono's implementation. If the runtime ever changes,
+results shift as a whole **without any error**. So the tool validates the model against known
+label→hash pairs first (`[2.5] salt model: ... matches all N records`) and exits if it disagrees —
+carrying on with computed salts would turn "cannot decrypt" into "decrypted the wrong thing".
+
+### Salt is version-stable, passwords are not
+
+The same label has the same hash in every version. But the password differs per build — the strongest
+evidence is `sceneresourcesevent`: the salt is `-1190579293` in four versions, while its password is four
+different strings. Use any one of them on another version and the first four bytes are not `UnityFS`.
+
+Passwords are pure randomness:
+
+```csharp
+packages[i].password = GeneratePassword(12 + Random.Range(4, 20));   // 12–31 chars from a 195-char set
+```
+
+No seed, no derivable relation to the label.
+
+### Known gaps
+
+- **Cien bonus 2301 has no KeyData.** Its `resources.assets` and `sharedassets0.assets` contain none;
+  the hit inside `globalgamemanagers.assets` is the **class name in the type-name table** (next to
+  `IKA9nt.Encrypter.dll`). Fixed 2026-11-09: the check is now "can a full label/hash table be parsed",
+  not "does the string appear", and the missing-label case is handled by `label.GetHashCode()`.
+- **No samples for 2.1 / 2.1.x / 2.2 / 2.2.1**, so the switchover cannot be pinned down further than
+  "between 1.9.x (v24/Demo) and 2.2.2 (v31/full)".
+- **Of the 6 password candidates in Extra v1.1.3 only 1 has a shipped file**; whether the other 5 belong
+  to the DLC-excluded packages, there is no evidence either way.
+
 ## Limits
 
 Stated plainly:

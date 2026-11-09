@@ -214,6 +214,88 @@ hash は**そのままソルト**（`GetSalt(label)` がその文字列を返す
 - 「いくつ復号できたか」を固定値にしてはいけない。**KeyData の宣言数**と
   **`StreamingAssets` の実ファイル数**を比べ、その差が本当に欠けているもの。
 
+## 既知の label / salt / パスワード一覧
+
+**salt は暗号文のファイル名そのもの**です（`GetSalt(label)` が hash を文字列で返す）。これは試験した
+すべてのバージョンで成り立ちます。下表は実測値で、各行は同じ判定を通っています——復号後の先頭 4 バイトが
+`UnityFS` であること。
+
+| バージョン（ビルド日） | metadata | 実装 | パスワード数 | 備考 |
+|---|---|---|---|---|
+| 支援特典 2212+（2022-12-28） | v24 | `Encrypter.Demo` | 1 | `sceneresourcesevent` のみ同梱 |
+| 支援特典 2301（2023-01-31） | v24 | `Encrypter.Demo` | 1 | KeyData が通常位置に無い（下記） |
+| 支援特典 2302（2023-02-25） | v24 | `Encrypter.Demo` | 1 | |
+| 本編 1.0（2023-09-16） | v24 | `Encrypter.Demo` | 5 | |
+| いちゃらぶ Extra v1.1.3（2025-01-10） | v24 | `Encrypter.Demo` | 6 | 6 件宣言、同梱 1 件（残りは DLC としてビルド時に除外） |
+| 本編 2.2.2（2026-07-01） | v31 | フル版 | 8 | `passCharacter` + `Substring` による導出、平文ではない |
+
+### salt は `label.GetHashCode()`
+
+生成側はプラグインのソースで一行です：
+
+```csharp
+// Editor/Main/EncrypterEditor.cs
+int hash = packages[p].packageList[i].label.GetHashCode();
+reference.hash = hash;
+```
+
+`GetSalt(label)` はその hash を文字列にし、8 文字に満たなければ `'0'` で埋めます：
+
+```csharp
+salt = KeyData.reference[labelName].hash.ToString();
+while (salt.Length < 8) salt += "0";
+```
+
+つまり **salt は label の関数であり、パスワードとは無関係**です。ここで再現しているのは .NET Framework /
+Mono の `String.GetHashCode()` です——`h1 = h2 = 5381`、奇数位置 `h1 = h1*33 ^ c`、偶数位置も同様、
+最後に `h1 + h2*1566083941`。Unity は Mono なので**決定的**です（プロセス単位のランダム種は
+.NET Core 以降の話）。
+
+既知の 6 組すべてが一致します：
+
+```
+sceneresourcesevent    -1190579293      sceneresourcestop       1712697374
+sceneresourcesbattle    -330351619      sceneresourcesevent2    1999908157
+sceneresourcestitle       66086011      sceneresourcesextra     1208925433
+```
+
+**これが意味すること：KeyData は必須ではなくなりました。** ファイル名は label から決まるので、
+label が分かれば対応するファイルも分かります。逆に、計算した hash を実在のファイル名に突き合わせれば
+label を逆引きできます——判定は**自己検証的**で、ランダムな文字列がある特定のファイル名に当たるのは
+2⁻³² 程度です。支援特典 2301 は KeyData を一切同梱していませんが、これで唯一の label が
+「総当たり」から「計算」になりました。
+
+**境界を忘れないこと。** このアルゴリズムは Mono の実装に固定されています。ランタイムが変われば結果は
+**全体がずれ、しかもエラーを出しません**。そこでツールは既知の label→hash 対で先に検証し
+（`[2.5] salt model: ... matches all N records`）、食い違えば停止します——計算した salt で続行すると
+「復号できない」が「間違って復号した」に変わるだけだからです。
+
+### salt はバージョン安定、パスワードはそうではない
+
+同じ label の hash はどのバージョンでも同じです。しかしパスワードはビルドごとに異なります。
+最も分かりやすい証拠は `sceneresourcesevent`——salt は 4 つのバージョンで `-1190579293` ですが、
+パスワードは 4 つとも別の文字列です。どれか一つを別バージョンに使うと、先頭 4 バイトは `UnityFS` に
+なりません。
+
+パスワードは純粋な乱数です：
+
+```csharp
+packages[i].password = GeneratePassword(12 + Random.Range(4, 20));   // 195 文字から 12〜31 文字
+```
+
+種もなく、label から導ける関係もありません。
+
+### 既知の欠落
+
+- **支援特典 2301 には KeyData がありません。** `resources.assets` にも `sharedassets0.assets` にも無く、
+  `globalgamemanagers.assets` で当たるのは**型名表のクラス名**（`IKA9nt.Encrypter.dll` の隣）です。
+  2026-11-09 に修正済み：判定を「文字列が現れるか」から「label と hash の組を完全に解析できるか」へ
+  変え、KeyData が無い場合は `label.GetHashCode()` で処理します。
+- **2.1 / 2.1.x / 2.2 / 2.2.1 のサンプルがありません。** 切り替わりは「1.9.x（v24/Demo）と
+  2.2.2（v31/フル版）の間」までしか絞れません。
+- **Extra v1.1.3 の 6 件の候補のうち、実ファイルがあるのは 1 件だけ**です。残り 5 件が DLC 除外分の
+  ものかどうか、裏付ける証拠はありません。
+
 ## 限界
 
 はっきり書きます：
