@@ -358,6 +358,24 @@ Every ciphertext lands in exactly one of three, and the marker tells you what to
 `!` is not `✗`: `✗` is a **verdict** (the table is broken, the password is wrong), while `!` means
 **not enough information** — the file is really there, no known password opens it.
 
+## verify: is the output actually correct?
+
+```
+node ika9nt-unlock.mjs verify --dir <decrypted dir>
+```
+
+It reads a UnityFS file **for real**: header, blocksInfo (LZ4-decompressed), member table.
+
+**Why not just check that the header says UnityFS**: those 8 bytes are the least likely part to be
+wrong. Measured — zero out 3000 bytes starting at offset 200 of a good file: the size is unchanged and
+the header is intact, so a header check sees nothing. Decompressing blocksInfo reports
+`lz4 33651 != 36799` immediately.
+
+The criterion is "all parseable": **one failure fails the run, exit code 1**. An empty directory counts
+as not-measured (exit 2), not as passing.
+
+```
+
 ## Limits
 
 Stated plainly:

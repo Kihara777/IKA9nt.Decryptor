@@ -87,6 +87,12 @@ const MESSAGES = {
     usageScan: '  node ika9nt-unlock.mjs scan   --game <游戏目录>',
     usageUnlock: '  node ika9nt-unlock.mjs unlock --game <游戏目录> [--out <输出>] [--sa <StreamingAssets>] [--arek-in <路径>] [--arek-out <路径>] [--allow-brute]',
     usageLabels: '  node ika9nt-unlock.mjs labels --game <游戏目录>   # 列出 KeyData 声明的包与实有文件',
+    usageVerify: '  node ika9nt-unlock.mjs verify --dir <解密输出目录>   # 真的解析一遍，验解密是否正确',
+    verifyHead: (d) => `验目录: ${d}`,
+    verifyRow: (f, v, u, b, n, first) => `  ✓ ${f} → UnityFS v${v} unity=${u} blocks=${b} files=${n} ${first}`,
+    verifyBad: (f, e) => `  ✗ ${f}：${e}`,
+    verifySum: (ok, bad) => `\n${ok} 个可解析，${bad} 个失败。`,
+    noDir: (d) => `目录不存在或为空：${d}`,
     scanHead: (g) => `游戏目录: ${g}`,
     scanFound: (md, ga, as) => `  metadata: ${md ? '✓' : '✗'}  GameAssembly: ${ga ? '✓' : '✗'}  resources.assets: ${as ? '✓' : '✗（需先 unpack）'}`,
     scanPool: (c, n) => `  passCharacter: 候选 ${c}，选中 len=${n}`,
@@ -150,6 +156,12 @@ const MESSAGES = {
     usageScan: '  node ika9nt-unlock.mjs scan   --game <game dir>',
     usageUnlock: '  node ika9nt-unlock.mjs unlock --game <game dir> [--out <dir>] [--sa <StreamingAssets>] [--arek-in <path>] [--arek-out <path>] [--allow-brute]',
     usageLabels: '  node ika9nt-unlock.mjs labels --game <game dir>   # declared packages vs files present',
+    usageVerify: '  node ika9nt-unlock.mjs verify --dir <decrypted dir>   # actually parse the output and check it',
+    verifyHead: (d) => `Verifying: ${d}`,
+    verifyRow: (f, v, u, b, n, first) => `  ✓ ${f} → UnityFS v${v} unity=${u} blocks=${b} files=${n} ${first}`,
+    verifyBad: (f, e) => `  ✗ ${f}: ${e}`,
+    verifySum: (ok, bad) => `\n${ok} parseable, ${bad} failed.`,
+    noDir: (d) => `Directory missing or empty: ${d}`,
     scanHead: (g) => `game dir: ${g}`,
     scanFound: (md, ga, as) => `  metadata: ${md ? '✓' : '✗'}  GameAssembly: ${ga ? '✓' : '✗'}  resources.assets: ${as ? '✓' : '✗ (unpack first)'}`,
     scanPool: (c, n) => `  passCharacter: ${c} candidate(s), chosen len=${n}`,
@@ -213,6 +225,12 @@ const MESSAGES = {
     usageScan: '  node ika9nt-unlock.mjs scan   --game <ゲームディレクトリ>',
     usageUnlock: '  node ika9nt-unlock.mjs unlock --game <ゲームディレクトリ> [--out <出力先>] [--sa <StreamingAssets>] [--arek-in <パス>] [--arek-out <パス>]',
     usageLabels: '  node ika9nt-unlock.mjs labels --game <ゲームディレクトリ>   # 宣言されたパッケージと実ファイル',
+    usageVerify: '  node ika9nt-unlock.mjs verify --dir <復号出力ディレクトリ>   # 実際に解析して復号の正しさを検証',
+    verifyHead: (d) => `検証: ${d}`,
+    verifyRow: (f, v, u, b, n, first) => `  ✓ ${f} → UnityFS v${v} unity=${u} blocks=${b} files=${n} ${first}`,
+    verifyBad: (f, e) => `  ✗ ${f}：${e}`,
+    verifySum: (ok, bad) => `\n${ok} 件解析可能、${bad} 件失敗。`,
+    noDir: (d) => `ディレクトリが無いか空です：${d}`,
     scanHead: (g) => `ゲームディレクトリ: ${g}`,
     scanFound: (md, ga, as) => `  metadata: ${md ? '✓' : '✗'}  GameAssembly: ${ga ? '✓' : '✗'}  resources.assets: ${as ? '✓' : '✗（先に unpack）'}`,
     scanPool: (c, n) => `  passCharacter: 候補 ${c} 件、選択 len=${n}`,
@@ -1186,6 +1204,83 @@ function cmdLabels(args) {
   }
 }
 
+
+// ── 七、verify：解出来之后到底对不对 ────────────────────────────────────────
+
+/**
+ * 把一个 UnityFS 文件**真的读一遍**：头、blocksInfo、成员表。
+ *
+ * 为什么不能只验头 8 字节：一个字节错位的密文也可能以 `UnityFS` 开头，
+ * 那 8 字节是整个文件里最不可能出错的部分。能解析出成员表，才说明解密对。
+ */
+export function inspectUnityFS(file) {
+  const fd = fs.openSync(file, 'r')
+  try {
+    const head = Buffer.alloc(256)
+    fs.readSync(fd, head, 0, 256, 0)
+    if (head.toString('latin1', 0, 7) !== 'UnityFS') return { ok: false, error: 'magic 不是 UnityFS' }
+    const version = head.readUInt32BE(8)
+    let q = 12
+    const e1 = head.indexOf(0, q)
+    if (e1 < 0) return { ok: false, error: 'unityVersion 无终止符' }
+    const unityVer = head.toString('latin1', q, e1)
+    q = e1 + 1
+    const e2 = head.indexOf(0, q)
+    if (e2 < 0) return { ok: false, error: 'unityRevision 无终止符' }
+    q = e2 + 1
+    q += 8
+    const csize = head.readUInt32BE(q)
+    const usize = head.readUInt32BE(q + 4)
+    q += 12
+    q = (q + 15) & ~15
+    const info = Buffer.alloc(csize)
+    fs.readSync(fd, info, 0, csize, q)
+    const raw = lz4(info, usize)
+    let pp = 16
+    const nblk = raw.readUInt32BE(pp)
+    pp += 4
+    for (let i = 0; i < nblk; i++) pp += 10
+    const nfile = raw.readUInt32BE(pp)
+    pp += 4
+    const names = []
+    for (let i = 0; i < nfile; i++) {
+      pp += 8 + 8 + 4
+      const e = raw.indexOf(0, pp)
+      if (e < 0) return { ok: false, error: `第 ${i} 个成员名无终止符` }
+      names.push(raw.toString('latin1', pp, e))
+      pp = e + 1
+    }
+    return { ok: true, version, unityVer, blocks: nblk, files: names, bytes: fs.statSync(file).size }
+  } catch (error) {
+    return { ok: false, error: error?.message ?? String(error) }
+  } finally {
+    fs.closeSync(fd)
+  }
+}
+
+function cmdVerify(args) {
+  const dir = args.dir || args._[1] || '.'
+  if (!fs.existsSync(dir)) { console.error(t('noDir', dir)); process.exit(2) }
+  console.log(t('verifyHead', dir))
+  const files = fs.readdirSync(dir).filter((f) => fs.statSync(path.join(dir, f)).isFile()).sort()
+  if (files.length === 0) { console.error(t('noDir', dir)); process.exit(2) }
+  let good = 0
+  const bad = []
+  for (const f of files) {
+    const r = inspectUnityFS(path.join(dir, f))
+    if (r.ok) {
+      good++
+      console.log(t('verifyRow', f, r.version, r.unityVer, r.blocks, r.files.length, r.files[0] ?? ''))
+    } else {
+      bad.push({ f, error: r.error })
+      console.error(t('verifyBad', f, r.error))
+    }
+  }
+  console.log(t('verifySum', good, bad.length))
+  // 判据是「全部可解析」。少一个都算失败——**空和部分都不能算通过**。
+  if (bad.length) process.exitCode = 1
+}
+
 function findStreamingAssets(game) {
   const hit = walk(game).filter(f => /StreamingAssets[\\/]StandaloneWindows64$/i.test(path.dirname(f)))
   return hit.length ? path.dirname(hit[0]) : null
@@ -1200,11 +1295,13 @@ const cmd = args._[0]
 if (cmd === 'scan') cmdScan(args)
 else if (cmd === 'unlock') cmdUnlock(args)
 else if (cmd === 'labels') cmdLabels(args)
+else if (cmd === 'verify') cmdVerify(args)
 else {
   console.log(t('usage'))
   console.log(t('usageScan'))
   console.log(t('usageUnlock'))
   console.log(t('usageLabels'))
+  console.log(t('usageVerify'))
   process.exit(2)
 }
 }
