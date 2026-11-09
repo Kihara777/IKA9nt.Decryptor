@@ -308,10 +308,12 @@ sceneresourcestop       1712697374
 
 ### 已经知道的缺口
 
-- **特典 2301 的 KeyData 找不到。** 它的 `resources.assets` 与 `sharedassets0.assets` 里都没有，
-  `globalgamemanagers.assets` 里那处命中是**类型名表**里的类名（`IKA9nt.Encrypter.dll` 旁边的那行），
-  不是数据对象。`openAssets` 现在的判据是「文件里出现过这个字符串」，所以会被名字骗过去。
-  该包只能靠「StreamingAssets 里的密文文件名 + 试解」配对——**这条退化路径还没有实现**。
+- ~~特典 2301 的 KeyData 找不到~~ —— **2026-11-09 已修**。它的 `resources.assets` 与
+  `sharedassets0.assets` 里都没有 KeyData，而 `globalgamemanagers.assets` 里那处命中是
+  **类型名表**里的类名（紧挨着 `IKA9nt.Encrypter.dll`），不是数据对象。
+  `openAssets` 的判据已从「文件里出现过这个字符串」收紧为**「能否完整解析出 label 与 hash 对」**
+  ——名字可以被任何引用它的文件复述，结构不能。没有 KeyData 时退回「密文文件名 + 逐条试解」，
+  实测该包 1/1 解出（标记为 `trial match`）。
 - **2.1 / 2.1.x / 2.2 / 2.2.1 没有样本**，无法确认换代发生在哪一版。
   已知的两端是 1.9.x（v24 / Demo）与 2.2.2（v31 / 完整版）。
 - **Extra v1.1.3 的 6 条候选里只有 1 条对应实有文件**；其余 5 条是否属于那些「被 DLC 排除」的包，

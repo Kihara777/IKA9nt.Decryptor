@@ -47,6 +47,11 @@ const MESSAGES = {
     step1: (n) => `  [1/4] passCharacter len=${n}`,
     step1map: (n) => `  [1/4] 密码表 ${n} 条（v2.1 之前：map 的值直接就是密码）`,
     step2: (n) => `  [2/4] 从 data.unity3d 提出 resources.assets (${n})`,
+    step2none: '  [2/4] data.unity3d 里没有真正的 KeyData（v2.1 之前的单体包可能如此）',
+    noGuidNoData: '（无 KeyData、无 GUID：盐 = 文件名）',
+    labelsNoKeyData: '没有 KeyData —— 这份包不带 label 表，只能按密文文件名（盐）配对：',
+    labelsRowPlain: (h) => `  ${String(h).padStart(12)}`,
+    labelsSumPlain: (n) => `${n} 个密文文件（文件名即盐）`,
     step3: (g, n) => `  [3/4] GUID ${g}，${n} 个 label`,
     noGuidPre: '（无 GUID：v2.1 之前的布局）',
     step3b: (t, c, sp, n) => `  [3/4] Substring=${t}（${c} 次，跨度 0x${sp}），切成 ${n} 组`,
@@ -91,6 +96,11 @@ const MESSAGES = {
     step1: (n) => `  [1/4] passCharacter len=${n}`,
     step1map: (n) => `  [1/4] password map: ${n} entries (pre-v2.1: map values are the passwords)`,
     step2: (n) => `  [2/4] extracted resources.assets from data.unity3d (${n})`,
+    step2none: '  [2/4] no real KeyData inside data.unity3d (pre-v2.1 standalone builds may not ship it)',
+    noGuidNoData: '(no KeyData, no GUID: salt = filename)',
+    labelsNoKeyData: 'No KeyData — this build ships no label table; pairing by ciphertext filename (salt) only:',
+    labelsRowPlain: (h) => `  ${String(h).padStart(12)}`,
+    labelsSumPlain: (n) => `${n} ciphertext file(s) (filename is the salt)`,
     step3: (g, n) => `  [3/4] GUID ${g}, ${n} labels`,
     noGuidPre: '(no GUID: pre-v2.1 layout)',
     step3b: (t, c, sp, n) => `  [3/4] Substring=${t} (${c} calls, span 0x${sp}), split into ${n} groups`,
@@ -135,6 +145,11 @@ const MESSAGES = {
     step1: (n) => `  [1/4] passCharacter len=${n}`,
     step1map: (n) => `  [1/4] パスワード表 ${n} 件（v2.1 以前：map の値がそのままパスワード）`,
     step2: (n) => `  [2/4] data.unity3d から resources.assets を抽出 (${n})`,
+    step2none: '  [2/4] data.unity3d に本物の KeyData が無い（v2.1 以前の単体版は同梱しないことがある）',
+    noGuidNoData: '（KeyData 無し・GUID 無し：salt = ファイル名）',
+    labelsNoKeyData: 'KeyData がありません — このビルドは label 表を持たず、暗号文ファイル名（salt）でしか対応付けできません：',
+    labelsRowPlain: (h) => `  ${String(h).padStart(12)}`,
+    labelsSumPlain: (n) => `暗号文 ${n} 件（ファイル名が salt）`,
     step3: (g, n) => `  [3/4] GUID ${g}、${n} 個の label`,
     noGuidPre: '（GUID なし：v2.1 以前のレイアウト）',
     step3b: (t, c, sp, n) => `  [3/4] Substring=${t}（${c} 回、跨度 0x${sp}）、${n} グループに分割`,
@@ -322,10 +337,8 @@ export function findGuid(assetsPath, window = 512) {
  * assetPath 后面紧跟小端 int64 的 hash，两段按数组序号一一对应，
  * 所以第 i 个 label 就配第 i 个 hash —— **不用靠文件名去猜，也不需要穷举**。
  */
-export function findLabels(assetsPath) {
-  const b = fs.readFileSync(assetsPath)
-  const guidAt = b.indexOf(Buffer.from('EncrypterKeyData', 'utf8'))
-  if (guidAt < 0) throw new Error('resources.assets 里没有 EncrypterKeyData')
+export function parseKeyDataAt(b, guidAt) {
+  if (guidAt < 0 || guidAt + 16 > b.length) return null
 
   const readString = (off) => {
     if (off + 4 > b.length) return null
@@ -336,6 +349,7 @@ export function findLabels(assetsPath) {
     return { text: raw.toString('latin1'), next: (off + 4 + len + 3) & ~3 }
   }
 
+  try {
   let cur = guidAt
   // KeyData 的序列化布局有两个版本，连对齐规则都不一样：
   //   2022.3:  "EncrypterKeyData" GUID(32) [4字节填充] [int32 N] label×N
@@ -357,13 +371,13 @@ export function findLabels(assetsPath) {
   } else {
     count = b.readInt32LE(guidAt + 'EncrypterKeyData'.length)
     cur = guidAt + 'EncrypterKeyData'.length + 4
-    if (!(count > 0 && count <= 512)) throw new Error('EncrypterKeyData 之后既不是 GUID 也不是数组长度')
+    if (!(count > 0 && count <= 512)) return null
   }
 
   const labels = []
   for (let i = 0; i < count; i++) {
     const r = readString(cur)
-    if (!r) throw new Error(`第 ${i} 个 label 读不出`)
+    if (!r) return null
     labels.push(r.text)
     cur = r.next
   }
@@ -384,7 +398,8 @@ export function findLabels(assetsPath) {
     }
     cur += 4
   }
-  if (pairs.length === 0) throw new Error('没找到任何 assetPath/hash 对')
+  // 数量必须齐：半个结构不是 KeyData。
+  if (pairs.length !== count) return null
 
   const table = {}
   const byHash = {}
@@ -393,6 +408,32 @@ export function findLabels(assetsPath) {
     byHash[pairs[i].hash] = { label, assetPath: pairs[i].assetPath }
   })
   return { guid, labels, pairs, table, byHash }
+  } catch {
+    // 越界、读不出字符串、数组长度离谱——都当成「这里不是 KeyData」，
+    // 而不是抛给调用方。调用方要的是「这文件里有没有」，不是「为什么没有」。
+    return null
+  }
+}
+
+/**
+ * 从一个 assets 文件里读出 KeyData。
+ *
+ * ⚠️ 判据是**能否完整解析出 label 与 hash 对**，不是「文件里出现过
+ * `EncrypterKeyData` 这个字符串」。2026-11-09 撞到反例：特典 2301 的
+ * `globalgamemanagers.assets` 里确有这个字符串，但那是 SerializedFile
+ * 类型名表里的**类名**（紧挨着 `IKA9nt.Encrypter.dll`），后面跟着类型元数据。
+ * 拿「名字出现过」当判据，会把这种文件认成 KeyData 所在，然后在解析时炸掉——
+ * 而旁边真正含数据的文件根本没被试过。名字可以被任何引用它的文件复述，结构不能。
+ */
+export function findLabels(assetsPath) {
+  const b = fs.readFileSync(assetsPath)
+  const guidAt = b.indexOf(Buffer.from('EncrypterKeyData', 'utf8'))
+  if (guidAt < 0) throw new Error(`${path.basename(assetsPath)} 里没有 EncrypterKeyData`)
+  const parsed = parseKeyDataAt(b, guidAt)
+  if (!parsed) {
+    throw new Error(`${path.basename(assetsPath)}：EncrypterKeyData 处不是 KeyData 数据（多半只是类型名表里的类名）`)
+  }
+  return parsed
 }
 
 // ── 三、blocks（反汇编）─────────────────────────────────────────────────────
@@ -707,11 +748,18 @@ function cmdUnlock(args) {
   // 2. 找 KeyData 所在的 assets —— 位置随版本变（2022.3 在 resources.assets，
   // 2019.4 在 sharedassets0.assets），交给 openAssets 按候选顺序找。
   const assets = openAssets(game)
-  console.log(t('step2', fs.statSync(assets).size.toLocaleString()))
+  if (assets) console.log(t('step2', fs.statSync(assets).size.toLocaleString()))
+  else console.log(t('step2none'))
   // v2.1 之前没 GUID：KeyData 里紧跟的是 label 数组长度，不是 32 位十六进制。
-  const g = (fromArek || mapPasswords) ? null : findGuid(assets)
-  const keyTable = findLabels(assets)
-  console.log(t('step3', g ? g.guid : (mapPasswords ? t('noGuidPre') : '(跳过，用 AREK 里的密码)'), keyTable.labels.length))
+  // 连 KeyData 都没有时也一样——这一版的盐仍然等于文件名，密码从 metadata 来，
+  // 配对靠「实有密文文件 + 逐条试解」。
+  const g = (!assets || fromArek || mapPasswords) ? null : findGuid(assets)
+  let keyTable = null
+  if (assets) {
+    try { keyTable = findLabels(assets) } catch { keyTable = null }
+  }
+  const guidNote = g ? g.guid : (mapPasswords ? t('noGuidPre') : t('noGuidNoData'))
+  console.log(t('step3', guidNote, keyTable ? keyTable.labels.length : 0))
 
   // 3. 密码：优先读 AREK.txt（省掉 41 MB 反汇编），否则从 GameAssembly 推导
   let passwords
@@ -741,7 +789,7 @@ function cmdUnlock(args) {
   if (fromArek) {
     // AREK 里就是「label password hash」，直接按 hash 建表，不需要和 KeyData 对齐
     for (const r of readArek(args['arek-in'])) hashToPassword.set(r.hash, { label: r.label, password: r.password })
-  } else if (passwords.length === keyTable.labels.length) {
+  } else if (keyTable && passwords.length === keyTable.labels.length) {
     keyTable.labels.forEach((label, i) => {
       hashToPassword.set(keyTable.table[label], { label, password: passwords[i] })
     })
@@ -809,15 +857,21 @@ function cmdUnlock(args) {
  * `sharedassets0.assets`。所以按候选顺序找，哪个里面有 EncrypterKeyData 就用哪个，
  * 找不到再报错——不要假定只有一个位置。
  */
+/** 这个文件里有没有**真的** KeyData 数据（不是仅仅出现过类名）。 */
+export function hasKeyData(file) {
+  const b = fs.readFileSync(file)
+  const at = b.indexOf(Buffer.from('EncrypterKeyData', 'utf8'))
+  return at >= 0 && parseKeyDataAt(b, at) !== null
+}
+
 function openAssets(game) {
   const onDisk = walk(game).find(f => /resources\.assets$/.test(f))
-  if (onDisk && fs.readFileSync(onDisk).indexOf(Buffer.from('EncrypterKeyData', 'utf8')) >= 0) {
+  if (onDisk && hasKeyData(onDisk)) {
     return onDisk
   }
   const du = walk(game).find(f => f.endsWith('data.unity3d'))
   if (!du) {
-    if (onDisk) return onDisk
-    throw new Error(t('noAssets'))
+    return null
   }
   const candidates = ['resources.assets', 'sharedassets0.assets', 'globalgamemanagers.assets']
   for (const name of candidates) {
@@ -827,9 +881,13 @@ function openAssets(game) {
     } catch {
       continue
     }
-    if (fs.readFileSync(tmp).indexOf(Buffer.from('EncrypterKeyData', 'utf8')) >= 0) return tmp
+    // 判据是结构，不是名字：类型名表里也有 `EncrypterKeyData` 这个类名。
+    if (hasKeyData(tmp)) return tmp
   }
-  throw new Error('resources.assets / sharedassets0.assets / globalgamemanagers.assets 里都没有 EncrypterKeyData')
+  // 没有 KeyData 不是致命错误：v2.1 之前的特典/单体包可能根本没打包它，
+  // 那时盐就是文件名、密码从 metadata 来，按「文件名 + 试解」照样能配。
+  // 返回 null，由调用方决定退化路径。
+  return null
 }
 
 function cmdLabels(args) {
@@ -839,9 +897,21 @@ function cmdLabels(args) {
   console.log(t('labelsHead', game))
 
   const assets = openAssets(game)
-  const table = findLabels(assets)
+  let table = null
+  if (assets) {
+    try { table = findLabels(assets) } catch { table = null }
+  }
   // StreamingAssets 里的密文文件名就是 hash
   const present = new Set(fs.existsSync(saDir) ? fs.readdirSync(saDir).filter(f => /^-?\d+$/.test(f)) : [])
+
+  if (!table) {
+    // 没有 KeyData：没有 label 表可列，但**盐还在**（盐就是文件名）。
+    // 这不是「没量到」，是这一版确实没打包 KeyData —— 列实有文件比报错有用。
+    console.log(t('labelsNoKeyData'))
+    for (const h of [...present].sort()) console.log(t('labelsRowPlain', h))
+    console.log(t('labelsSumPlain', present.size))
+    return
+  }
 
   console.log(t('labelsHdr'))
   let found = 0
